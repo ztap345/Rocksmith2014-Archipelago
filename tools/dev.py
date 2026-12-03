@@ -1,4 +1,4 @@
-"""Use an existing Archipelago environment without installing into its worlds folder."""
+"""Set up and use pinned Archipelago tooling without installing into its worlds folder."""
 
 import argparse
 import importlib
@@ -6,8 +6,11 @@ import json
 import logging
 from pathlib import Path
 import sys
+import subprocess
 import unittest
 import zipfile
+
+import dev_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,9 +67,10 @@ def build_archive(destination: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archipelago", type=Path, required=True, help="Existing AP source checkout")
+    parser.add_argument("--archipelago", type=Path, help="Override managed AP source; uses the calling interpreter")
     parser.add_argument("--apworld", type=Path, help="Load a built rocksmith.apworld instead of loose source")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("setup", help="Download pinned AP source and prepare .dev/venv (Python 3.13)")
     commands.add_parser("test")
     build = commands.add_parser("build")
     build.add_argument("--output", type=Path, default=ROOT / "dist" / "rocksmith.apworld")
@@ -75,9 +79,20 @@ def main() -> None:
     generate.add_argument("--output", type=Path, default=ROOT / "build" / "generation")
     generate.add_argument("--seed", type=int, default=12345)
     args = parser.parse_args()
+    if args.command == "setup":
+        if args.archipelago or args.apworld:
+            parser.error("Setup prepares the managed environment; omit --archipelago and --apworld.")
+        dev_environment.setup()
+        return
+    if args.archipelago is None:
+        args.archipelago = dev_environment.managed_source()
+        if not dev_environment.use_managed_python():
+            result = subprocess.run([str(dev_environment.python_path()), str(Path(__file__).resolve()), *sys.argv[1:]])
+            raise SystemExit(result.returncode)
     load_world(args.archipelago, args.apworld)
     if args.command == "test":
         suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
+        suite.addTests(unittest.TestLoader().discover(str(ROOT / "tools" / "tests")))
         if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
             raise SystemExit(1)
     elif args.command == "build":
@@ -99,4 +114,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"Error: {error}") from None
