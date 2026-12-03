@@ -1,4 +1,4 @@
-"""Generation-only prototype. The Rocksmith network client is not implemented yet."""
+"""Generation package; the external connection client lives outside this package."""
 
 from worlds.AutoWorld import World
 

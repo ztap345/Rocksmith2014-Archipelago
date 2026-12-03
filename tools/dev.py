@@ -75,6 +75,13 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("setup", help="Download pinned AP source and prepare .dev/venv (Python 3.13)")
     commands.add_parser("test")
+    client = commands.add_parser("client", help="Open the Rocksmith Archipelago client")
+    client.add_argument("--connect", help="AP server address (not the RSMods telemetry port)")
+    client.add_argument("--slot", help="Player slot name")
+    client.add_argument("--password", help="Server password (or answer the standard client prompt)")
+    client.add_argument("--nogui", action="store_true", help="Use only the command-line interface")
+    server = commands.add_parser("server", help="Run AP's local server; remaining arguments go to MultiServer")
+    server.add_argument("server_args", nargs=argparse.REMAINDER)
     build = commands.add_parser("build")
     build.add_argument("--output", type=Path, default=ROOT / "dist" / "rocksmith.apworld")
     generate = commands.add_parser("generate")
@@ -104,6 +111,14 @@ def main() -> None:
         if args.output.name != "rocksmith.apworld":
             parser.error("The output filename must be rocksmith.apworld.")
         build_archive(args.output.resolve())
+    elif args.command == "client":
+        from RocksmithClient import launch
+        launch(args)
+    elif args.command == "server":
+        import asyncio
+        from MultiServer import main as host, parse_args
+        sys.argv = ["MultiServer.py", *args.server_args]
+        asyncio.run(host(parse_args()))
     else:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from Generate import main as roll, mystery_argparse

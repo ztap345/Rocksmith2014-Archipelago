@@ -2,8 +2,9 @@
 
 Standalone APWorld prototype for the Windows Steam version of Rocksmith 2014 Remastered.
 This prototype supports seed generation, a read-only local catalog exporter/resolver,
-and a diagnostic TCP receiver. It does not yet connect to an Archipelago server or
-turn gameplay telemetry into location checks.
+and a diagnostic TCP receiver. The external client can authenticate with an Archipelago
+server, validate slot data, receive items and reconnect. Arrangement assignment and
+gameplay-to-location reporting are not connected yet.
 
 ## Repository layout
 
@@ -11,6 +12,8 @@ turn gameplay telemetry into location checks.
 - `examples/Rocksmith.yaml`: a minimal player configuration.
 - `RocksmithCatalog.py`: standard-library catalog validation and arrangement ID lookup.
 - `RocksmithTelemetry.py`: standard-library diagnostic TCP receiver and durable receipts.
+- `RocksmithClient.py`: CommonClient-based AP connection, slot-data and item status.
+- `RocksmithClientUI.py`: server/status controls using Archipelago's existing UI and terminal prompts.
 - `ExportRocksmithCatalog.ps1`: read-only archive metadata exporter (PowerShell 7).
 - `tests/`: world, catalog, receiver, and optional native transport tests.
 - `archipelago-dev.json`: upstream source commit, archive checksum, and development Python version.
@@ -122,13 +125,75 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Next milestones
 
-1. Add the external CommonClient-based connection, item handling, and location reporting.
+1. Validate the new connection/UI against the developer's local AP server.
 2. Assign eligible local arrangements on first authenticated join and persist the mapping
    before accepting checks. Validate reconnect and same-save room restart behavior.
 3. Connect eligible completion telemetry to assigned checks and report goal completion.
 4. Validate installation and generation through a compatible stock Archipelago launcher.
 5. Future task when ready: add GitHub Actions using the pinned development dependency
    to run tests, generate a test seed, and publish build artifacts. No workflow is included yet.
+
+## Local Archipelago client test
+
+This is a connection/item synchronization test. Rocksmith and the telemetry receiver
+are not needed. Keep the AP server in its own terminal. Run these from this repository.
+
+First generate the example seed:
+
+```bash
+py -3.13 tools/dev.py generate
+```
+
+Start a disposable, localhost-only AP server in the first Git Bash terminal:
+
+```bash
+py -3.13 tools/dev.py server build/generation/AP_13515657874892102023.zip --host 127.0.0.1 --port 38281 --disable_save
+```
+
+In a second terminal, open the graphical client:
+
+```bash
+py -3.13 tools/dev.py client
+```
+
+1. Enter server `127.0.0.1:38281` and click **Connect**. When the built-in terminal prompts
+   for the slot name, type `RocksmithPlayer` in the bottom **Command** input and press Enter.
+   This is the `name` from the example YAML, not a Steam login. The client uses the standard
+   AP terminal prompts, with no separate slot/password fields.
+2. Expect authenticated status, slot-data schema 1, zero Song Unlocks,
+   and `Generic checks unlocked: 1/10`. A fresh slot with empty item history is supported.
+3. In the **server terminal**, enter `/send RocksmithPlayer Song Unlock`. Expect one unlock
+   and `2/10` in the client. Enter the command once more and expect two unlocks and `3/10`.
+4. Click **Disconnect**, then **Connect** and answer the slot prompt. Expect two unlocks and `3/10` again, not extra
+   unlocks. Close/reopen the client and connect again; the server restores the same history.
+5. To test automatic reconnect, stop the server with `/exit`, then start it again with the
+   same command. The client should reconnect. Because this disposable server uses
+   `--disable_save`, its test items reset: expect zero unlocks and `1/10` after reconnect.
+6. Disconnect, reconnect, and answer the slot prompt with an incorrect name. Expect a clear
+   error without authentication or unlocked progress. Reconnect with `RocksmithPlayer`.
+7. Optional password test: stop the server and restart it with `--password LocalTest` added.
+   Answer the password prompt in the Command input. Try a wrong password, then answer the
+   retry prompt with `LocalTest`; answer the slot prompt as needed. This is the host's room
+   password, not a Steam or AP website password. A room without a password does not ask for one.
+8. Close the client and exit the server. Report any discrepancies and the client/server
+   logs. AP's timestamped logs are under the managed source's `logs/` directory in `.dev/`.
+
+For a server-restart test that retains items, omit `--disable_save` and use the same seed
+ZIP/save on restart. For a terminal-only client:
+
+```bash
+py -3.13 tools/dev.py client --nogui --connect 127.0.0.1:38281 --slot RocksmithPlayer
+```
+
+Use `/status` to inspect synchronized state, `/disconnect` and `/connect` to reconnect,
+and `/exit` to close. The server command forwards its arguments to AP's stock MultiServer.
+The client uses CommonClient's indexed item history; replay/sync replaces or extends that
+history rather than applying unlock increments for every received packet. Invalid slot
+data disables progress display. Receiving `Encore Clear` does not report goal yet.
+
+The GUI currently provides server controls, standard terminal prompts, status, AP chat/logs and hints. Actual
+song names, scan controls and arrangement assignment will be added with the next phase.
+The AP server port (`38281` here) is separate from the RSMods telemetry port (`53513`).
 
 ## Catalog and TCP diagnostic tools
 
