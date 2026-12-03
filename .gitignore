@@ -6,6 +6,8 @@ __pycache__/
 .vscode/
 build/
 dist/
+local-data/
+logs/
 *.apworld
 *.sqlite*
 *.log

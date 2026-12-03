@@ -20,6 +20,9 @@ def load_world(archipelago: Path, archive: Path | None = None):
     if not (archipelago / "worlds" / "AutoWorld.py").is_file():
         raise ValueError(f"Not an Archipelago source checkout: {archipelago}")
     sys.path.insert(0, str(archipelago))
+    # Local catalog/receiver tools and their tests must resolve from this repository,
+    # including when an explicit AP checkout still contains prototype copies.
+    sys.path.insert(0, str(ROOT))
     # Dev tools use the already prepared environment; never install dependencies.
     import ModuleUpdate
     ModuleUpdate.update_ran = True

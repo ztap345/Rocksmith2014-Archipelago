@@ -1,14 +1,18 @@
 # Rocksmith 2014 Archipelago
 
 Standalone APWorld prototype for the Windows Steam version of Rocksmith 2014 Remastered.
-This initial scaffold supports seed generation. It does not yet connect to Archipelago,
-scan a song library, or turn gameplay telemetry into location checks.
+This prototype supports seed generation, a read-only local catalog exporter/resolver,
+and a diagnostic TCP receiver. It does not yet connect to an Archipelago server or
+turn gameplay telemetry into location checks.
 
 ## Repository layout
 
 - `rocksmith/`: the generation package and APWorld manifest.
 - `examples/Rocksmith.yaml`: a minimal player configuration.
-- `tests/`: generation, progression, identifier, and slot-data tests.
+- `RocksmithCatalog.py`: standard-library catalog validation and arrangement ID lookup.
+- `RocksmithTelemetry.py`: standard-library diagnostic TCP receiver and durable receipts.
+- `ExportRocksmithCatalog.ps1`: read-only archive metadata exporter (PowerShell 7).
+- `tests/`: world, catalog, receiver, and optional native transport tests.
 - `archipelago-dev.json`: upstream source commit, archive checksum, and development Python version.
 - `tools/dev.py`: setup, test, package, and generation commands.
 - `tools/dev_environment.py`: pinned source download and isolated environment setup.
@@ -118,15 +122,78 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Next milestones
 
-1. Migrate the existing catalog and TCP receiver prototypes into this repository with
-   their tests. Keep scanner dependencies separate from generation imports.
-2. Add the external CommonClient-based connection, item handling, and location reporting.
-3. Assign eligible local arrangements on first authenticated join and persist the mapping
+1. Add the external CommonClient-based connection, item handling, and location reporting.
+2. Assign eligible local arrangements on first authenticated join and persist the mapping
    before accepting checks. Validate reconnect and same-save room restart behavior.
-4. Connect eligible completion telemetry to assigned checks and report goal completion.
-5. Validate installation and generation through a compatible stock Archipelago launcher.
-6. Future task when ready: add GitHub Actions using the pinned development dependency
+3. Connect eligible completion telemetry to assigned checks and report goal completion.
+4. Validate installation and generation through a compatible stock Archipelago launcher.
+5. Future task when ready: add GitHub Actions using the pinned development dependency
    to run tests, generate a test seed, and publish build artifacts. No workflow is included yet.
+
+## Catalog and TCP diagnostic tools
+
+These tools were migrated from the framework checkout. The Python modules use only the
+standard library and can run directly with Python 3.13, without Archipelago setup.
+Neither tool is imported by the generation package or included in `rocksmith.apworld`.
+
+The current exporter requires PowerShell 7 and the existing RSMods GUI parser assemblies
+`Rocksmith2014PsarcLib.dll` and `Newtonsoft.Json.dll`. Its default parser directory is
+the sibling `../RSMods/GUI/Lib`; override it with `-ParserDirectory` for another location.
+This is a retained prototype dependency, not a requirement for seed generation.
+Parser redistribution/packaging and replacing this cross-repository dependency remain
+future tasks. No DLLs or game assets are bundled here.
+
+From this repository in Git Bash:
+
+```bash
+pwsh -NoProfile -File ./ExportRocksmithCatalog.ps1 \
+  -GameDirectory 'G:/SteamLibrary/steamapps/common/Rocksmith2014' \
+  -OutputPath './local-data/catalog.json'
+
+py -3.13 RocksmithCatalog.py summary ./local-data/catalog.json
+py -3.13 RocksmithCatalog.py resolve ./local-data/catalog.json ARRANGEMENT_PERSISTENT_ID
+
+py -3.13 RocksmithTelemetry.py --catalog ./local-data/catalog.json
+```
+
+Use an actual 32-digit PersistentID in place of `ARRANGEMENT_PERSISTENT_ID`. For a quick
+exporter check, add `-Archive songs.psarc`; omit it to scan base-game and installed PC DLC
+archives. Export refuses an existing output unless `-Overwrite` is supplied, writes only
+metadata outside the game installation, and exits with code 2 if an archive failed.
+Missing metadata stays unknown. The resolver preserves ambiguous and unsupported IDs;
+it does not guess from a title or invent numbered arrangement labels.
+
+The receiver connects to the read-only RSMods bridge at `127.0.0.1:53513`, retries while
+the game is unavailable, and stops with Ctrl+C. `--catalog` is optional. Results are
+committed to SQLite before ACK, deduplicated by `(session_id, event_id)`, and replay gaps
+are recorded explicitly. Snapshots are not separate result receipts. These receipts are
+diagnostic records, not AP location checks. The DLL retains a bounded in-memory journal;
+results not received before the game exits cannot be recovered from it.
+
+The default receipt store is now under this repository's `logs/rocksmith-ipc.sqlite3`.
+No existing catalog or receipt database is moved automatically. Use `--event-store` with
+an existing database path to preserve its deduplication history. `logs/` and `local-data/`
+are ignored by Git. Keep personal exports and runtime artifacts out of source commits.
+
+`tools/dev.py test` includes the migrated catalog and receiver tests. Nine transport tests
+require the separately built RSMods native harness and explicitly skip when it is absent:
+
+```bash
+RSMODS_BRIDGE_TEST_EXE='C:/path/to/TelemetryBridgeHarness.exe' py -3.13 tools/dev.py test
+```
+
+The harness source remains in `RSMods/DLL/Mods/Tests/GameplayTelemetryBridgeHarness.cpp`;
+it exercises the real bridge without loading the game. Pure Python tests can also run
+without an Archipelago environment:
+
+```bash
+py -3.13 -m unittest discover -s tests -p test_catalog.py -v
+py -3.13 -m unittest discover -s tests -p test_telemetry.py -v
+```
+
+This migration preserves catalog schema 1, TCP protocol 1, and the receipt schema.
+Incremental per-archive caching, first-join assignment/persistence, and networked client
+integration remain future work.
 
 The RSMods DLL remains a separate native project providing read-only gameplay telemetry
 over localhost TCP. Its existing diagnostic runtime evidence does not yet establish an
