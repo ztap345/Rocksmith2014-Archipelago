@@ -1,0 +1,8 @@
+name: RocksmithPlayer
+game: Rocksmith 2014
+description: Generation-only Rocksmith prototype
+Rocksmith 2014:
+  song_check_count: 10
+  # Exact song keys and 32-digit arrangement PersistentIDs, not display names.
+  excluded_song_keys: []
+  excluded_arrangement_ids: []

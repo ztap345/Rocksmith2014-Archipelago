@@ -1,0 +1,12 @@
+from BaseClasses import Region
+
+from .locations import LOCATION_NAME_TO_ID, RocksmithLocation
+
+
+def create_regions(world) -> None:
+    menu = Region("Menu", world.player, world.multiworld)
+    songs = Region("Songs", world.player, world.multiworld)
+    world.multiworld.regions.extend([menu, songs])
+    menu.connect(songs)
+    for name in list(LOCATION_NAME_TO_ID)[:world.options.song_check_count.value]:
+        songs.locations.append(RocksmithLocation(world.player, name, LOCATION_NAME_TO_ID[name], songs))

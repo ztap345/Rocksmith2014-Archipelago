@@ -1,0 +1,102 @@
+"""Use an existing Archipelago environment without installing into its worlds folder."""
+
+import argparse
+import importlib
+import json
+import logging
+from pathlib import Path
+import sys
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_world(archipelago: Path, archive: Path | None = None):
+    archipelago = archipelago.resolve()
+    if not (archipelago / "worlds" / "AutoWorld.py").is_file():
+        raise ValueError(f"Not an Archipelago source checkout: {archipelago}")
+    sys.path.insert(0, str(archipelago))
+    # Dev tools use the already prepared environment; never install dependencies.
+    import ModuleUpdate
+    ModuleUpdate.update_ran = True
+    import settings
+    settings.no_gui = True
+    settings.skip_autosave = True
+    import worlds
+    from Utils import tuplize_version, version_tuple
+    if "Rocksmith 2014" in worlds.AutoWorldRegister.world_types:
+        raise RuntimeError("Rocksmith is already installed in this environment; use an uninstalled development checkout.")
+    if archive:
+        container = worlds.APWorldContainer(str(archive.resolve()))
+        container.read()
+        manifest = {key: value for key, value in container.get_manifest().items()
+                    if key not in {"version", "compatible_version"}}
+        source = worlds.WorldSource(str(archive.resolve()), is_zip=True, relative=False)
+        worlds.add_apworld_spec(source, container)
+    else:
+        manifest = json.loads((ROOT / "rocksmith" / "archipelago.json").read_text(encoding="utf-8"))
+        worlds.__path__.append(str(ROOT))
+    if version_tuple < tuplize_version(manifest["minimum_ap_version"]):
+        raise RuntimeError("This APWorld needs a newer Archipelago environment.")
+    module = importlib.import_module("worlds.rocksmith")
+    world = module.RocksmithWorld
+    world.manifest = manifest
+    world.world_version = tuplize_version(manifest["world_version"])
+    worlds.network_data_package["games"][world.game] = world.get_data_package_data()
+    return world
+
+
+def build_archive(destination: Path) -> None:
+    from worlds.Files import APWorldContainer
+    manifest = json.loads((ROOT / "rocksmith" / "archipelago.json").read_text(encoding="utf-8"))
+    container = APWorldContainer()
+    container.game = manifest["game"]
+    # AP supplies its container format fields, as in the Build APWorlds component.
+    manifest.update(container.get_manifest())
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as output:
+        for path in sorted((ROOT / "rocksmith").rglob("*.py")):
+            output.write(path, path.relative_to(ROOT).as_posix())
+        output.writestr("rocksmith/archipelago.json", json.dumps(manifest, indent=2) + "\n")
+    print(f"Built {destination}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archipelago", type=Path, required=True, help="Existing AP source checkout")
+    parser.add_argument("--apworld", type=Path, help="Load a built rocksmith.apworld instead of loose source")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("test")
+    build = commands.add_parser("build")
+    build.add_argument("--output", type=Path, default=ROOT / "dist" / "rocksmith.apworld")
+    generate = commands.add_parser("generate")
+    generate.add_argument("--players", type=Path, default=ROOT / "examples")
+    generate.add_argument("--output", type=Path, default=ROOT / "build" / "generation")
+    generate.add_argument("--seed", type=int, default=12345)
+    args = parser.parse_args()
+    load_world(args.archipelago, args.apworld)
+    if args.command == "test":
+        suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
+        if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
+            raise SystemExit(1)
+    elif args.command == "build":
+        if args.apworld:
+            parser.error("Build from source without --apworld.")
+        if args.output.name != "rocksmith.apworld":
+            parser.error("The output filename must be rocksmith.apworld.")
+        build_archive(args.output.resolve())
+    else:
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        from Generate import main as roll, mystery_argparse
+        from Main import main as generate_seed
+        options, seed = roll(mystery_argparse([
+            "--player_files_path", str(args.players.resolve()),
+            "--outputpath", str(args.output.resolve()), "--seed", str(args.seed), "--spoiler", "1",
+        ]))
+        multiworld = generate_seed(options, seed)
+        print(f"Generated {multiworld.players} player(s) in {args.output.resolve()}")
+
+
+if __name__ == "__main__":
+    main()
