@@ -80,6 +80,7 @@ def main() -> None:
     client.add_argument("--slot", help="Player slot name")
     client.add_argument("--password", help="Server password (or answer the standard client prompt)")
     client.add_argument("--nogui", action="store_true", help="Use only the command-line interface")
+    client.add_argument("--catalog", type=Path, help="Exported catalog JSON; defaults to local-data/catalog.json if present")
     server = commands.add_parser("server", help="Run AP's local server; remaining arguments go to MultiServer")
     server.add_argument("server_args", nargs=argparse.REMAINDER)
     build = commands.add_parser("build")

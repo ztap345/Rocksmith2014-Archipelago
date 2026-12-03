@@ -111,7 +111,7 @@ class ClientStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Incompatible slot data", self.ctx.status_text())
 
 
-class ServerConnectionTests(unittest.IsolatedAsyncioTestCase):
+class APServerTestBase(unittest.IsolatedAsyncioTestCase):
     """Real AP server + real CommonClient, with no game or graphical window."""
 
     @classmethod
@@ -161,6 +161,8 @@ class ServerConnectionTests(unittest.IsolatedAsyncioTestCase):
         send_new_items(self.host)
         await wait_until(lambda: self.client.song_unlocks == 1)
 
+
+class ServerConnectionTests(APServerTestBase):
     async def test_authentication_slot_data_item_delivery_and_sync(self):
         await self.join()
         self.assertEqual(self.client.auth, "RocksmithPlayer")

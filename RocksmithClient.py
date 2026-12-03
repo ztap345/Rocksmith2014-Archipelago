@@ -3,11 +3,16 @@
 import asyncio
 from copy import deepcopy
 import logging
+from pathlib import Path
 import re
 from urllib.parse import urlsplit
+import uuid
 
 from CommonClient import ClientCommandProcessor, CommonContext
 from Utils import async_start
+from MultiServer import mark_raw
+from RocksmithCatalog import Catalog, CatalogError
+from RocksmithAssignments import AssignmentError, build_mapping, digest, local_issues, storage_key, validate_mapping
 from worlds.rocksmith.items import GAME, ITEM_NAME_TO_ID
 from worlds.rocksmith.locations import LOCATION_NAME_TO_ID, MAX_SONG_CHECKS
 
@@ -57,6 +62,22 @@ def validate_address(address: str) -> str:
 
 
 class RocksmithCommandProcessor(ClientCommandProcessor):
+    @mark_raw
+    def _cmd_catalog(self, path: str = "") -> bool:
+        """Load an exported catalog JSON: /catalog C:/path/catalog.json. Does not scan game files."""
+        if not path:
+            self.output(f"Catalog: {self.ctx.catalog_path or 'not loaded'}")
+            return True
+        if len(path) >= 2 and path[0] == path[-1] and path[0] in {'"', "'"}:
+            path = path[1:-1]
+        async_start(self.ctx.load_catalog(Path(path)))
+        return True
+
+    def _cmd_songs(self) -> bool:
+        """List the server-confirmed assignment, its fingerprint, and each check's availability."""
+        self.output(self.ctx.songs_text())
+        return True
+
     def _cmd_status(self) -> bool:
         """Show connection, slot-data and synchronized item status."""
         self.output(self.ctx.status_text())
@@ -69,12 +90,27 @@ class RocksmithContext(CommonContext):
     want_slot_data = True
     command_processor = RocksmithCommandProcessor
 
-    def __init__(self, server_address=None, password=None):
+    def __init__(self, server_address=None, password=None, catalog=None):
         super().__init__(server_address, password)
         self.slot_data: dict | None = None
         self.slot_error: str | None = None
         self.items_synced = False
         self.connection_phase = "Disconnected"
+        self.catalog: Catalog | None = catalog
+        self.catalog_path: Path | None = None
+        self.catalog_error: str | None = None
+        self._catalog_generation = 0
+        self._assignment_generation = 0
+        self._assignment_task = None
+        self._mapping_reply = None
+        self._mapping_reply_kind = None
+        self._mapping_reply_token = None
+        self.mapping_key = None
+        self.mapping = None
+        self.mapping_hash = None
+        self.mapping_error = None
+        self.mapping_confirmed = False
+        self.mapping_status = "Not connected"
 
     async def server_auth(self, password_requested=False):
         if password_requested and not self.password:
@@ -104,6 +140,10 @@ class RocksmithContext(CommonContext):
     async def shutdown(self):
         self.disconnected_intentionally = True
         self._release_pending_prompts()
+        task = self._assignment_task
+        self._reset_assignment()
+        if task:
+            await asyncio.gather(task, return_exceptions=True)
         await super().shutdown()
 
     async def connect(self, address=None):
@@ -112,6 +152,7 @@ class RocksmithContext(CommonContext):
         self.connection_phase = "Connecting"
 
     def reset_server_state(self):
+        self._reset_assignment()
         super().reset_server_state()
         self.slot_data = None
         self.slot_error = None
@@ -119,6 +160,7 @@ class RocksmithContext(CommonContext):
         self.connection_phase = "Disconnected"
 
     def reset_session_state(self):
+        self._reset_assignment()
         super().reset_session_state()
         self.slot_data = None
         self.slot_error = None
@@ -137,6 +179,7 @@ class RocksmithContext(CommonContext):
                 self.slot_data = None
                 self.slot_error = str(error)
                 logger.error("Rocksmith slot data rejected: %s", error)
+            self._start_assignment()
             if self.server:
                 # AP omits ReceivedItems for an empty history. This read-only round trip
                 # follows the initial history packets, so an empty slot can become ready too.
@@ -148,6 +191,169 @@ class RocksmithContext(CommonContext):
         elif cmd == "Retrieved" and self.slot is not None:
             if f"_read_slot_data_{self.slot}" in args.get("keys", {}):
                 self.items_synced = True
+            if self.mapping_key in args.get("keys", {}) and self._mapping_reply_kind == "Retrieved":
+                self._deliver_mapping_reply(args["keys"][self.mapping_key])
+        elif cmd == "SetReply" and self.mapping_key and args.get("key") == self.mapping_key:
+            if (self._mapping_reply_kind == "SetReply"
+                    and args.get("rocksmith_request") == self._mapping_reply_token):
+                self._deliver_mapping_reply(args["value"])
+            if self.mapping is not None and args["value"] != self.mapping:
+                self.mapping_confirmed = False
+                self.mapping_error = "The server assignment changed unexpectedly. Inspect the room save before continuing."
+                logger.error(self.mapping_error)
+            elif self.mapping is None and self._assignment_task is None and args["value"] is not None:
+                self._start_assignment()
+
+    def _reset_assignment(self):
+        self._assignment_generation += 1
+        if self._assignment_task:
+            self._assignment_task.cancel()
+        self._assignment_task = None
+        self._mapping_reply = None
+        self._mapping_reply_kind = None
+        self._mapping_reply_token = None
+        self.mapping_key = None
+        self.mapping = None
+        self.mapping_hash = None
+        self.mapping_error = None
+        self.mapping_confirmed = False
+        self.mapping_status = "Not connected"
+
+    def _start_assignment(self):
+        if not self.server or self.slot_data is None or self.slot is None:
+            return
+        if self._assignment_task:
+            self._assignment_task.cancel()
+        self._assignment_generation += 1
+        self.mapping_confirmed = False
+        self.mapping_error = None
+        self.mapping_status = "Reading assignment from server"
+        self._assignment_task = asyncio.create_task(self._sync_assignment(self._assignment_generation),
+                                                   name="Rocksmith arrangement assignment")
+
+    def _deliver_mapping_reply(self, value):
+        if self._mapping_reply is not None and not self._mapping_reply.done():
+            self._mapping_reply.set_result(value)
+
+    async def _request_mapping(self, command, kind, token=None):
+        future = asyncio.get_running_loop().create_future()
+        self._mapping_reply, self._mapping_reply_kind = future, kind
+        self._mapping_reply_token = token
+        try:
+            await self.send_msgs(command)
+            return await asyncio.wait_for(future, timeout=10)
+        finally:
+            if self._mapping_reply is future:
+                self._mapping_reply = None
+                self._mapping_reply_kind = None
+                self._mapping_reply_token = None
+
+    async def _sync_assignment(self, generation):
+        try:
+            identity = (self.server_seed_name, self.team, self.slot)
+            data = self.slot_data
+            self.mapping_key = storage_key(identity)
+            value = await self._request_mapping([
+                {"cmd": "SetNotify", "keys": [self.mapping_key]},
+                {"cmd": "Get", "keys": [self.mapping_key]},
+            ], "Retrieved")
+            restored = value is not None
+            if value is None:
+                if self.catalog is None:
+                    self.mapping_status = "Load a complete catalog with /catalog <path> to assign songs"
+                    if self.catalog_error:
+                        raise AssignmentError(self.catalog_error)
+                    return
+                self.mapping_status = "Selecting eligible arrangements"
+                proposal = await asyncio.to_thread(build_mapping, self.catalog, data, identity)
+                if generation != self._assignment_generation:
+                    return
+                self.mapping_status = "Waiting for server assignment confirmation"
+                token = uuid.uuid4().hex
+                # Atomic initialize-if-absent: never replace an existing room mapping.
+                # The returned value (possibly another first join's proposal) is authoritative.
+                value = await self._request_mapping([{
+                    "cmd": "Set", "key": self.mapping_key, "default": proposal,
+                    "want_reply": True, "operations": [{"operation": "default", "value": None}],
+                    "rocksmith_request": token,
+                }], "SetReply", token)
+            accepted = validate_mapping(value, data, identity)
+            if self.mapping is not None and self.mapping != accepted:
+                raise AssignmentError("Stored assignment changed; refusing to replace the active mapping.")
+            self.mapping = accepted
+            self.mapping_hash = digest(accepted)
+            self.mapping_confirmed = True
+            self.mapping_status = "Restored from server" if restored else "Confirmed by server"
+            logger.info("Arrangement assignment %s: %s (%d checks). Open Songs or use /songs.",
+                        self.mapping_status.lower(), self.mapping_hash, len(accepted["assignments"]))
+        except (AssignmentError, TimeoutError) as error:
+            self.mapping_confirmed = False
+            self.mapping_error = str(error) or "The server did not confirm the assignment. Reconnect to retry."
+            self.mapping_status = "Assignment blocked"
+            logger.error("Assignment blocked: %s", self.mapping_error)
+        finally:
+            if generation == self._assignment_generation:
+                self._assignment_task = None
+
+    async def load_catalog(self, path):
+        self._catalog_generation += 1
+        generation = self._catalog_generation
+        if self._assignment_task:
+            self._assignment_task.cancel()
+            self._assignment_task = None
+            self._assignment_generation += 1
+        self.catalog = None
+        self.catalog_error = None
+        self.mapping_confirmed = False
+        try:
+            loaded = await asyncio.to_thread(Catalog.load, path)
+            if not loaded.complete:
+                raise CatalogError("The catalog is incomplete; fix its archive scan errors and export again.")
+            if generation != self._catalog_generation:
+                return False
+            self.catalog, self.catalog_path = loaded, Path(path).resolve()
+            logger.info("Loaded catalog: %d arrangement records from %s", len(loaded.records), self.catalog_path)
+        except (CatalogError, OSError) as error:
+            if generation != self._catalog_generation:
+                return False
+            self.catalog_path = None
+            self.catalog_error = str(error)
+            logger.error("Catalog could not be loaded: %s", error)
+        self._start_assignment()
+        return self.catalog is not None
+
+    @property
+    def assignment_ready(self):
+        return (self.slot is not None and self.slot_data is not None and self.items_synced
+                and self.mapping is not None and self.mapping_confirmed and not self.mapping_error
+                and not local_issues(self.mapping, self.catalog))
+
+    def songs_text(self):
+        if self.mapping_error:
+            return "Assignment blocked: " + self.mapping_error
+        if self.mapping is None:
+            return self.mapping_status
+        issues = local_issues(self.mapping, self.catalog)
+        lines = [f"Assignment: {self.mapping_hash}", self.mapping_status]
+        if not self.catalog:
+            lines.append("Load a complete local catalog to verify availability. The stored mapping is unchanged.")
+        for check, row in zip(self.slot_data["checks"], self.mapping["assignments"]):
+            location = row["location_id"]
+            if not self.mapping_confirmed:
+                state = "Waiting for server"
+            elif not self.items_synced:
+                state = "Syncing items"
+            elif location in self.checked_locations:
+                state = "Completed"
+            elif location in issues:
+                state = issues[location]
+            elif check["required_song_unlocks"] > self.song_unlocks:
+                state = "Locked"
+            else:
+                state = "Available"
+            lines.append(f"\n{check['name']} — {state}\n{row['artist']} — {row['title']} | "
+                         f"{row['variant']} {row['route']}\n{row['persistent_id']}")
+        return "\n".join(lines)
 
     @property
     def song_unlocks(self):
@@ -170,9 +376,15 @@ class RocksmithContext(CommonContext):
         count = len(self.slot_data["checks"]) if self.slot_data else 0
         items = (f"Song Unlocks: {self.song_unlocks} | Generic checks unlocked: {self.available_checks}/{count}"
                  if self.items_synced else "Synchronizing received-item history…")
+        assignment = self.mapping_error or self.mapping_status
+        if self.mapping is not None and self.mapping_confirmed:
+            missing = len(local_issues(self.mapping, self.catalog))
+            assignment += f" | {missing} unavailable locally" if missing else " | Catalog verified"
         return (f"Connected as {self.auth} | Seed: {self.server_seed_name}\n"
                 f"Slot data: schema 1 | {items}\n"
-                "Song assignment and gameplay check reporting are not connected yet.")
+                f"Assignment: {assignment}"
+                + (f" | {self.mapping_hash[:12]}" if self.mapping_hash else "")
+                + "\nGameplay check reporting is not connected yet.")
 
     def make_gui(self):
         from RocksmithClientUI import RocksmithManager
@@ -183,6 +395,12 @@ async def run_client(args):
     ctx = RocksmithContext(password=args.password)
     ctx.username = args.slot
     try:
+        catalog_path = args.catalog
+        if catalog_path is None:
+            default = Path(__file__).resolve().parent / "local-data" / "catalog.json"
+            catalog_path = default if default.is_file() else None
+        if catalog_path:
+            await ctx.load_catalog(catalog_path)
         # Do not put credentials in the initial address passed to CommonClient.server_loop.
         if args.connect:
             await ctx.connect(args.connect)

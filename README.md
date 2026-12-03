@@ -3,8 +3,8 @@
 Standalone APWorld prototype for the Windows Steam version of Rocksmith 2014 Remastered.
 This prototype supports seed generation, a read-only local catalog exporter/resolver,
 and a diagnostic TCP receiver. The external client can authenticate with an Archipelago
-server, validate slot data, receive items and reconnect. Arrangement assignment and
-gameplay-to-location reporting are not connected yet.
+server, receive items, assign local arrangements on first join, and restore the same
+assignment from the room save. Gameplay-to-location reporting is not connected yet.
 
 ## Repository layout
 
@@ -14,6 +14,7 @@ gameplay-to-location reporting are not connected yet.
 - `RocksmithTelemetry.py`: standard-library diagnostic TCP receiver and durable receipts.
 - `RocksmithClient.py`: CommonClient-based AP connection, slot-data and item status.
 - `RocksmithClientUI.py`: server/status controls using Archipelago's existing UI and terminal prompts.
+- `RocksmithAssignments.py`: deterministic proposals and validation of server-stored arrangement mappings.
 - `ExportRocksmithCatalog.ps1`: read-only archive metadata exporter (PowerShell 7).
 - `tests/`: world, catalog, receiver, and optional native transport tests.
 - `archipelago-dev.json`: upstream source commit, archive checksum, and development Python version.
@@ -125,9 +126,8 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Next milestones
 
-1. Validate the new connection/UI against the developer's local AP server.
-2. Assign eligible local arrangements on first authenticated join and persist the mapping
-   before accepting checks. Validate reconnect and same-save room restart behavior.
+1. Validate first-join assignment and room-save persistence with the developer's local server.
+2. Add scan controls and incremental archive caching; this prototype currently loads exported catalog JSON.
 3. Connect eligible completion telemetry to assigned checks and report goal completion.
 4. Validate installation and generation through a compatible stock Archipelago launcher.
 5. Future task when ready: add GitHub Actions using the pinned development dependency
@@ -191,9 +191,88 @@ The client uses CommonClient's indexed item history; replay/sync replaces or ext
 history rather than applying unlock increments for every received packet. Invalid slot
 data disables progress display. Receiving `Encore Clear` does not report goal yet.
 
-The GUI currently provides server controls, standard terminal prompts, status, AP chat/logs and hints. Actual
-song names, scan controls and arrangement assignment will be added with the next phase.
+The GUI provides server controls, standard terminal prompts, status, AP chat/logs, hints,
+and a Songs tab with the assigned song/arrangement names and availability. Scan controls
+remain future work.
 The AP server port (`38281` here) is separate from the RSMods telemetry port (`53513`).
+
+## First-join arrangement assignment and persistence test
+
+Rocksmith can remain closed. The client uses an already exported catalog; it does not
+scan the installation automatically yet. Use the complete catalog from the earlier
+export, or create one with the exporter described below. These examples use the existing
+workspace export `../catalog-tests/2026-11-30/installed-catalog.json`; substitute your path
+if it differs. A future player install will not depend on that development path.
+
+Generate into a separate test directory, then start a server **with saving enabled**:
+
+```bash
+py -3.13 tools/dev.py generate --output build/assignment-test
+py -3.13 tools/dev.py server build/assignment-test/AP_13515657874892102023.zip --host 127.0.0.1 --port 38281
+```
+
+In a second Git Bash terminal:
+
+```bash
+py -3.13 tools/dev.py client --catalog ../catalog-tests/2026-11-30/installed-catalog.json
+```
+
+1. Connect to `127.0.0.1:38281` and answer the slot prompt with `RocksmithPlayer`.
+2. Expect an assignment confirmation in the AP log. Open **Songs**, or enter `/songs`.
+   Record the assignment fingerprint and a few rows' PersistentIDs. A fresh room should
+   show ten distinct arrangements: one Available and nine Locked. This prototype's pool
+   includes supported Lead, Rhythm and Bass arrangements, including primary/alternate/bonus
+   variants; instrument-specific options are not implemented yet.
+3. In the server terminal, enter `/send RocksmithPlayer Song Unlock`. Expect two Available
+   arrangements and one Song Unlock. The assignment fingerprint and IDs must stay unchanged.
+4. Disconnect/reconnect, then close/reopen the client and reconnect using the same catalog.
+   Expect **Restored from server**, the same fingerprint/IDs, and the same unlock count.
+5. In the server terminal, enter `/save`, wait for `Game saved`, then `/exit`. Keep the client
+   open. Restart the server with the same command and seed ZIP. Confirm it loads its existing
+   `.apsave`. The client should reconnect and show **Restored from server**, the same mapping
+   and one unlock. Check the restoration message as well as the fingerprint: a deterministic
+   fresh assignment could coincidentally have the same fingerprint without proving persistence.
+6. Optional missing-catalog check: reconnect a client without `--catalog`, provided
+   `local-data/catalog.json` does not exist. The server mapping should still restore and its
+   fingerprint/IDs remain visible, but local availability should say Catalog required.
+   In the client's Command input, run `/catalog ../catalog-tests/2026-11-30/installed-catalog.json`.
+   The same mapping should become locally available without choosing replacements.
+7. Exit the client and server normally. Report the fingerprint and any discrepancies.
+
+The default catalog path is `local-data/catalog.json` if it exists. `/catalog <path>` loads
+or reloads an export while the client is running, using a background worker. Quoted paths
+with spaces are supported. `/catalog` alone shows the loaded path. Reloading an expanded
+or reduced library never reshuffles an existing mapping. Missing, ambiguous or changed
+assigned IDs are shown as unavailable. Availability is checked against the loaded export;
+export again after changing the installed library. Physical archive refresh and incremental
+cache management are not implemented in this step.
+
+Before any new assignment is proposed, the catalog must be complete and contain enough
+unique supported arrangements after both exclusion scopes. Ambiguous IDs must be repaired
+or excluded. Failure saves no partial mapping. An existing valid mapping is restored even
+without a catalog or with an insufficient local pool; affected rows stay unavailable until
+the local catalog resolves them again. Corrupt or incompatible stored mappings are refused,
+not replaced automatically. Existing assignments can include multiple arrangements of the
+same song, each with its own check.
+
+Mappings use schema 1 and the `sha256-v1` selection algorithm. Hash ranking makes initial
+selection independent of archive/export ordering. The AP DataStorage key includes the seed,
+team and slot. The saved value contains those identities, a slot-data fingerprint, and the
+assigned PersistentIDs with selected song/arrangement display metadata; it contains no full
+catalog, local archive paths or game assets. A default-only Set initializes the key atomically,
+and the client waits for and validates the server-returned value. Concurrent first joins
+accept the same winner, even if they proposed different catalogs. Local files are not the
+mapping authority, so restarting or reinstalling the client does not reset the assignment.
+
+Server confirmation means the value was accepted into AP's room state and scheduled for
+its normal saving. It is not a synchronous disk-flush guarantee. Keep the `.apsave`, use
+normal shutdown or `/save`, and do not use `--disable_save` for persistence testing. A new
+room/save starts a new assignment. Standard AP DataStorage is shared by authenticated room
+clients; the key namespace and validation are application safeguards, not per-slot server
+access controls. Unexpected changes to the active server mapping block availability.
+
+No AP location checks or goal status are sent by this feature. The new Songs tab and mapping
+readiness will be used by the later gameplay integration.
 
 ## Catalog and TCP diagnostic tools
 
