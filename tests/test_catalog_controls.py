@@ -37,9 +37,18 @@ class CatalogControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.ctx.catalog, original)
         self.assertIn("bad archive", self.ctx.catalog_status)
 
+    async def test_install_preference_write_failure_does_not_block_scan(self):
+        with patch("RocksmithClient.save_install_directory", side_effect=OSError("read-only settings")), \
+                patch("RocksmithClient.scan_catalog", return_value=self.path), \
+                self.assertLogs("Client", level="WARNING") as logs:
+            self.ctx.begin_catalog_scan("game")
+            self.assertTrue(await self.ctx.catalog_task)
+        self.assertIn("read-only settings", " ".join(logs.output))
+
     async def test_successful_scan_loads_only_after_export_returns(self):
-        async def export(game, progress):
+        async def export(game, output, progress):
             self.assertEqual(game, "chosen game")
+            self.assertEqual(output, self.ctx.catalog_cache_path)
             progress("[1/1] songs.psarc")
             return self.path
         with patch("RocksmithClient.scan_catalog", side_effect=export):

@@ -15,6 +15,7 @@ Broader song/executable compatibility remains unverified.
 - `examples/Rocksmith.yaml`: a minimal player configuration.
 - `RocksmithCatalog.py`: standard-library catalog validation and arrangement ID lookup.
 - `RocksmithCatalogScan.py`: asynchronous exporter wrapper with cancellation and validated cache publication.
+- `RocksmithCatalogStorage.py`: Archipelago cache location, startup-path selection and saved installation folder.
 - `RocksmithTelemetry.py`: standard-library diagnostic TCP receiver and durable receipts.
 - `RocksmithClient.py`: CommonClient-based AP connection, slot-data and item status.
 - `RocksmithClientUI.py`: server/status controls using Archipelago's existing UI and terminal prompts.
@@ -236,19 +237,25 @@ py -3.13 tools/dev.py client --catalog ../catalog-tests/2026-11-30/installed-cat
    and one unlock. Check the restoration message as well as the fingerprint: a deterministic
    fresh assignment could coincidentally have the same fingerprint without proving persistence.
 6. Optional missing-catalog check: reconnect a client without `--catalog`, provided
-   `local-data/catalog.json` does not exist. The server mapping should still restore and its
+   the managed Archipelago catalog cache does not exist. The server mapping should still restore and its
    fingerprint/IDs remain visible, but local availability should say Catalog required.
    In the client's Command input, run `/catalog ../catalog-tests/2026-11-30/installed-catalog.json`.
    The same mapping should become locally available without choosing replacements.
 7. Exit the client and server normally. Report the fingerprint and any discrepancies.
 
-The default catalog path is `local-data/catalog.json` if it exists. `/catalog <path>` loads
+The default catalog path is `Utils.cache_path("rocksmith", "catalog.json")` if it exists,
+normally `%LOCALAPPDATA%\Archipelago\Cache\rocksmith\catalog.json` on Windows.
+An explicit `--catalog` takes precedence, including when that path is missing or invalid:
+errors are reported without silently loading the cache. Existing files such as
+`local-data/catalog.json` remain untouched and can be loaded explicitly; V1 has no migration
+or repository-local fallback. `/catalog <path>` loads
 or reloads an export while the client is running, using a background worker. Quoted paths
 with spaces are supported. `/catalog` alone shows the loaded path. Reloading an expanded
 or reduced library never reshuffles an existing mapping. Missing, ambiguous or changed
 assigned IDs are shown as unavailable. Availability is checked against the loaded export;
 export again after changing the installed library. Physical archive refresh and incremental
-cache management are not implemented in this step.
+archive caching is not implemented in this step. The gameplay ledger remains separate
+from this expendable catalog cache.
 
 Before any new assignment is proposed, the catalog must be complete and contain enough
 unique supported arrangements after both exclusion scopes. Ambiguous IDs must be repaired
@@ -397,10 +404,17 @@ does not require PowerShell or the parser libraries.
 - **Rocksmith installation folder → Browse → Scan Installed Songs** reads base-game and
   installed PC DLC manifests. Choose the folder containing Rocksmith2014.exe and songs.psarc.
   In either picker you can type a folder path and press Enter to change drives/folders.
+  A valid installation folder is remembered when selected through Browse, when you finish
+  editing the field (Enter or leaving it), or when starting a scan. It is restored on later
+  starts using Archipelago's existing persistent settings (`rocksmith.install_directory`),
+  separately from the rebuildable catalog cache. Invalid input retains the previous saved
+  selection. An unavailable saved folder stays visible for replacement; automatic discovery
+  of Steam/default installation locations is deferred.
 - Progress is displayed above the controls; **Cancel** stops the current operation. Only
   one UI/terminal catalog operation runs at a time. Scanning runs as a hidden asynchronous
   PowerShell process, and validation/file reads run off the UI loop.
-- A successful complete scan atomically refreshes `local-data/catalog.json` and loads it.
+- A successful complete scan atomically refreshes the Archipelago `rocksmith/catalog.json`
+  cache (the destination is shown in Catalog) and loads it.
   It never overwrites the JSON selected in the load field unless that file is the managed
   cache itself. Failed/incomplete/cancelled scans preserve the prior cache and loaded
   catalog. Closing the client waits for scanner termination/temporary-file cleanup.
@@ -422,15 +436,21 @@ py -3.13 tools/dev.py client --no-telemetry
    two records. Choose a bad/missing JSON path and verify the error, then reload the valid file.
 2. Select `G:\SteamLibrary\steamapps\common\Rocksmith2014` as the game folder. Start a
    scan and Cancel while progress is visible. The previously loaded catalog should remain.
-3. Scan again and let it finish. Expect the loaded path to become `local-data/catalog.json`
+3. Scan again and let it finish. Expect the loaded path to become
+   `%LOCALAPPDATA%\Archipelago\Cache\rocksmith\catalog.json` on Windows
    and the status to show the full library's record count. Current automated GUI run loaded
    7,677 records; the count can change when your installed library changes.
 4. Restart the client with the same command and verify the managed cache auto-loads.
+   Close it and start with `py -3.13 tools/dev.py client --no-telemetry --catalog build/mixed-game-test/catalog.json`.
+   Expect two records despite the full cache being present. The existing
+   `local-data/catalog.json` can likewise be selected explicitly and is never moved or copied.
 5. Optionally start the existing mixed-game server and connect as RocksmithTest. Confirm
    its completed progress/assignment is restored, record the fingerprint in Songs, then
    rescan and confirm the fingerprint and progress do not change. No song play is needed.
 6. Close the client; if you started the server, exit it normally. Report scan/load/cancel
-   behavior and any UI issue. Game-folder/alternate-load-path preferences are not yet persisted.
+   behavior and any UI issue. The game folder should restore after restart, including after
+   selecting a valid folder without scanning. Alternate catalog-load paths are not persisted;
+   use `--catalog` when needed.
 
 The local real-exporter/GUI test covered invalid/valid load, cancelling an actual scan,
 full installed-library scan/load, file chooser and unchanged server assignment. Output
@@ -438,6 +458,15 @@ was redirected to an ignored test cache so it did not replace the user's managed
 The developer's December 5 manual scan/load/cancel/restart sequence passed. Its full
 scan produced 7,677 records from 1,707 archives with zero errors; startup auto-load was
 independently confirmed in the new client process's log.
+That earlier run used the repository-local default. The cache-location change is separately
+covered by 129 passing tests and a real-exporter UI scan using an isolated test cache.
+The developer subsequently confirmed that cache-location/restart/explicit-override sequence
+worked. Installation-folder persistence was then added: 134 tests pass, including actual
+settings-file round-trip and invalid-selection coverage. A UI smoke check with isolated
+settings confirmed restored field contents and remembering the selected folder; a fresh
+full library export was unnecessary for this preference-only change.
+The developer also confirmed the selected installation folder was restored correctly
+after restarting the client. Automatic installation discovery remains deferred.
 
 **Deferred UI cleanup/improvement:** Keep the current Songs and Catalog interfaces during
 debugging/testing. Before player-facing distribution, improve Songs information grouping

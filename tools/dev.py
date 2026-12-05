@@ -80,7 +80,7 @@ def main() -> None:
     client.add_argument("--slot", help="Player slot name")
     client.add_argument("--password", help="Server password (or answer the standard client prompt)")
     client.add_argument("--nogui", action="store_true", help="Use only the command-line interface")
-    client.add_argument("--catalog", type=Path, help="Exported catalog JSON; defaults to local-data/catalog.json if present")
+    client.add_argument("--catalog", type=Path, help="Explicit catalog JSON; otherwise load catalog.json from the Archipelago rocksmith cache")
     client.add_argument("--telemetry-port", type=int, default=53513, help="RSMods loopback TCP port (default 53513)")
     client.add_argument("--gameplay-store", type=Path, default=ROOT / "logs" / "rocksmith-gameplay.sqlite3",
                         help="Durable observed-attempt and accepted-check ledger")

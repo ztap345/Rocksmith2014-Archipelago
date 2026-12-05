@@ -10,7 +10,6 @@ from tempfile import TemporaryDirectory
 from RocksmithCatalog import Catalog, CatalogError
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_CATALOG_PATH = ROOT / "local-data" / "catalog.json"
 EXPORTER_PATH = ROOT / "ExportRocksmithCatalog.ps1"
 PARSER_DIRECTORY = ROOT.parent / "RSMods" / "GUI" / "Lib"
 
@@ -30,7 +29,7 @@ def scan_paths(game_directory, output_path, parser_directory):
     return game, output, parser
 
 
-async def scan_catalog(game_directory, output_path=DEFAULT_CATALOG_PATH, progress=None,
+async def scan_catalog(game_directory, output_path, progress=None,
                        *, parser_directory=PARSER_DIRECTORY):
     game, output, parser = await asyncio.to_thread(scan_paths, game_directory, output_path, parser_directory)
     powershell = shutil.which("pwsh")

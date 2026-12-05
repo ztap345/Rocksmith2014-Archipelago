@@ -12,7 +12,8 @@ from CommonClient import ClientCommandProcessor, CommonContext
 from Utils import async_start
 from MultiServer import mark_raw
 from RocksmithCatalog import Catalog, CatalogError
-from RocksmithCatalogScan import CatalogScanError, DEFAULT_CATALOG_PATH, scan_catalog
+from RocksmithCatalogScan import CatalogScanError, scan_catalog
+from RocksmithCatalogStorage import default_catalog_path, load_install_directory, save_install_directory, startup_catalog_path
 from RocksmithAssignments import AssignmentError, build_mapping, digest, local_issues, storage_key, validate_mapping
 from worlds.rocksmith.items import GAME, ITEM_NAME_TO_ID
 from worlds.rocksmith.locations import LOCATION_NAME_TO_ID, MAX_SONG_CHECKS
@@ -100,6 +101,8 @@ class RocksmithContext(CommonContext):
         self.connection_phase = "Disconnected"
         self.catalog: Catalog | None = catalog
         self.catalog_path: Path | None = None
+        self.catalog_cache_path = default_catalog_path()
+        self.install_directory = load_install_directory()
         self.catalog_error: str | None = None
         self.catalog_status = (f"{len(catalog.records)} catalog records loaded." if catalog else
                                "Load a catalog JSON or scan your installed songs.")
@@ -334,6 +337,16 @@ class RocksmithContext(CommonContext):
     def begin_catalog_scan(self, game_directory):
         return self._begin_catalog_operation(self._scan_and_load_catalog, game_directory)
 
+    def remember_install_directory(self, value):
+        if not value.strip():
+            return
+        try:
+            saved = save_install_directory(value.strip())
+            if saved is not None:
+                self.install_directory = saved
+        except (OSError, ValueError) as error:
+            logger.warning("Could not save Rocksmith installation folder: %s", error)
+
     def cancel_catalog_operation(self):
         if self.catalog_busy:
             self.catalog_task.cancel()
@@ -354,8 +367,9 @@ class RocksmithContext(CommonContext):
         logger.info("Catalog scan: %s", line)
 
     async def _scan_and_load_catalog(self, game_directory):
+        self.remember_install_directory(game_directory)
         self.catalog_status = "Scanning installed songs…"
-        path = await scan_catalog(game_directory, progress=self._catalog_scan_progress)
+        path = await scan_catalog(game_directory, self.catalog_cache_path, progress=self._catalog_scan_progress)
         return await self.load_catalog(path)
 
     async def load_catalog(self, path):
@@ -466,10 +480,7 @@ async def run_client(args):
     ctx.username = args.slot
     gameplay = None
     try:
-        catalog_path = args.catalog
-        if catalog_path is None:
-            default = DEFAULT_CATALOG_PATH
-            catalog_path = default if default.is_file() else None
+        catalog_path = await asyncio.to_thread(startup_catalog_path, args.catalog, catalog_cache=ctx.catalog_cache_path)
         if catalog_path:
             await ctx.load_catalog(catalog_path)
         if not args.no_telemetry:

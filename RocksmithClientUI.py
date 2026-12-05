@@ -13,7 +13,6 @@ from kivy.uix.popup import Popup
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 
-from RocksmithCatalogScan import DEFAULT_CATALOG_PATH
 from Utils import async_start
 
 
@@ -53,7 +52,11 @@ class RocksmithManager(GameManager):
         self.catalog_status_label = text_label(self.ctx.catalog_status, 36)
         text_label("Rocksmith installation folder (used for scanning)", 24)
         row = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(8))
-        self.catalog_game_folder = TextInput(multiline=False, hint_text="Folder containing Rocksmith2014.exe")
+        self.catalog_game_folder = TextInput(multiline=False, text=self.ctx.install_directory,
+                                            hint_text="Folder containing Rocksmith2014.exe")
+        self.catalog_game_folder.bind(on_text_validate=lambda field: self.ctx.remember_install_directory(field.text))
+        self.catalog_game_folder.bind(focus=lambda field, focused:
+                                      self.ctx.remember_install_directory(field.text) if not focused else None)
         self.catalog_game_browse = Button(text="Browse…", size_hint_x=None, width=dp(100))
         self.catalog_game_browse.bind(on_release=lambda _: self._browse_catalog_path(True))
         row.add_widget(self.catalog_game_folder)
@@ -61,7 +64,7 @@ class RocksmithManager(GameManager):
         content.add_widget(row)
         text_label("Catalog JSON (used for loading)", 24)
         row = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(8))
-        self.catalog_file = TextInput(multiline=False, text=str(self.ctx.catalog_path or DEFAULT_CATALOG_PATH))
+        self.catalog_file = TextInput(multiline=False, text=str(self.ctx.catalog_path or self.ctx.catalog_cache_path))
         self.catalog_file_browse = Button(text="Browse…", size_hint_x=None, width=dp(100))
         self.catalog_file_browse.bind(on_release=lambda _: self._browse_catalog_path(False))
         row.add_widget(self.catalog_file)
@@ -77,7 +80,7 @@ class RocksmithManager(GameManager):
         for button in (self.catalog_load, self.catalog_scan, self.catalog_cancel):
             actions.add_widget(button)
         content.add_widget(actions)
-        text_label(f"Scans save and load: {DEFAULT_CATALOG_PATH}", 48)
+        text_label(f"Scans save and load: {self.ctx.catalog_cache_path}", 48)
         self.catalog_loaded_label = text_label("", 48)
         scroll.add_widget(content)
         self.add_client_tab("Catalog", scroll)
@@ -113,6 +116,8 @@ class RocksmithManager(GameManager):
             valid = selected.is_dir() if directory else selected.is_file() and selected.suffix.lower() == ".json"
             if valid:
                 field.text = str(selected)
+                if directory:
+                    self.ctx.remember_install_directory(field.text)
                 popup.dismiss()
             else:
                 message.text = "Select a folder." if directory else "Select a JSON file."
