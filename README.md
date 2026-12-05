@@ -384,6 +384,108 @@ Keep that ledger when pending completions exist. Use `--no-telemetry` for connec
 testing; it also disables gameplay and goal reporting. The standalone diagnostic receiver remains
 available independently and retains its original CLI/receipt format.
 
+## Telemetry disabled/enabled profiling
+
+The native Debug DLL now reads this hidden setting once at startup from the game's
+existing `RSMods.ini`. Add this section once, or edit its existing key; preserve other settings:
+
+```ini
+[Archipelago]
+EnableTelemetry=0
+```
+
+`0` skips telemetry hook installation, sampling and TCP startup. `1` enables the existing
+behavior. Missing key preserves the previous Debug-enabled default; other values disable
+telemetry and log a warning. Release stays disabled regardless of the setting. Fully close
+Rocksmith before editing and relaunch afterward: this is not a live toggle, because native
+hooks live until process exit. The RSMods launcher checkbox is a later UI task.
+
+First rebuild/deploy through the normal workspace scripts with Rocksmith closed. Deploy
+only the successful build. Use that same DLL and unchanged other INI/game/RTSS settings
+throughout this comparison. No game files or INI were changed while preparing this test.
+
+In the debug log, a valid disabled run must have `[TelemetryConfig]` with `enabled=0`,
+`debug_build=1`, `ini_loaded=1`, `invalid_value=0`, followed by
+`hooks=skipped sampling=skipped tcp=skipped`. There should be no telemetry-hook install,
+observation-start, snapshot/result or telemetry-listening records for that process.
+An enabled run must log `enabled=1`, the three successful hook installations, observation
+start and TCP listening on 53513. Verify current-run records, not an older appended session.
+The normal Framework registration and `[Archipelago]` development marker can still exist
+when telemetry is disabled. Closing only the client is the enabled/no-receiver mode.
+
+Use existing MSI Afterburner/RTSS; no new profiler dependency is needed. In Monitoring,
+enable Framerate/Frametime, average FPS and 1% low if available, CPU/GPU utilization,
+temperature and memory graphs; keep their polling interval unchanged across runs. Save
+monitoring history and benchmark results under `build/telemetry-profiling/` with the run label.
+Configure Begin/End benchmark hotkeys that do not conflict with Rocksmith controls.
+MSI's [monitoring/benchmark overview](https://www.msi.com/blog/msi-afterburner-on-screen-display/)
+describes the frame-time and low-FPS graphs. Preserve raw logs, not only screenshots.
+Once-per-second hardware/process samples are not per-frame distributions and cannot establish
+exact frame-time p99 values. Record available benchmark lows and stutters honestly; raw
+per-frame capture would be a separate refinement if necessary.
+
+A fresh one-check room for **18 And Life — primary Lead** is prepared (seed 12348).
+The initial spot check uses two modes: baseline A1 has telemetry disabled and all AP
+processes closed; full integration C1 has telemetry enabled with the server/client running.
+The developer accepted the December 5 spot check as sufficient: nearly unchanged sampled
+FPS and a sampled frame-time increase remain recorded; further profiling is deferred.
+For C1 only, start the server from the standalone repository:
+
+```bash
+py -3.13 tools/dev.py server build/telemetry-profiling/room/output/AP_45775582027840967827.zip --host 127.0.0.1 --port 38281
+```
+
+| Mode | INI value | AP client / diagnostic receiver |
+|---|---|---|
+| A: disabled | `0` | Closed |
+| C: enabled, connected | `1` | AP client connected and assignment ready; separate receiver closed |
+
+For C only, launch this in a separate terminal and connect as **RocksmithTest**:
+
+```bash
+py -3.13 tools/dev.py client --catalog build/telemetry-profiling/room/catalog.json --gameplay-store build/telemetry-profiling/room/gameplay.sqlite3
+```
+
+For each run (**A1**, then **C1**):
+
+1. Close the game/client, set the INI value, launch Rocksmith normally and verify the startup
+   markers above. In C connect the client and verify catalog/assignment/telemetry readiness.
+2. Let enumeration finish and reach the tuner. Use the same guitar, audio
+   settings, arrangement, window mode, resolution and frame cap. Keep other overlays/tools
+   and background work consistent; do not change Afterburner clocks/fan/voltage settings.
+3. Start the read-only process sampler in another terminal (replace A1 with the run label):
+
+   ```bash
+   py -3.13 tools/profile_processes.py --label A1 --seconds 300 --output build/telemetry-profiling/A1-processes.jsonl
+   ```
+
+4. Launch **18 And Life — primary Lead**. Start the Afterburner benchmark at the first notes,
+   play normally for **90 seconds**, stop the benchmark, then Exit Song. Do not use RR,
+   Pause/Resume or Restart inside the measured section; note any unintended interruption
+   and repeat that run with a new label. The same section is measured in all modes. A check
+   should not be granted because the song is abandoned before review.
+5. Stop the benchmark before pausing, switching windows or stopping the sampler. Save the
+   benchmark/monitoring logs with this label, let the sampler finish automatically, then close
+   Rocksmith and the C client. Copy that run's `RSMods_debug.txt` from the game folder to
+   `build/telemetry-profiling/A1-RSMods_debug.txt` before the next launch. Record benchmark
+   start/end times and any audible glitch or visible stutter. Sampling covers menus too;
+   compare CPU/memory only over the aligned gameplay section.
+
+The sampler uses existing Python/Windows APIs only, does not attach/inject and refuses
+to overwrite an existing output file. It queries Rocksmith and all Python processes;
+metadata identifies its own PID, and AP log headers identify server/client PIDs. No process
+command lines are collected. `cpu_pct_one_core=100` means one logical processor fully used;
+`cpu_pct_machine` divides by the recorded logical-processor count. Memory fields are bytes
+(working set/private committed), not GPU memory. Process exit, PID reuse or permission
+failure must not be interpreted as zero overhead. Captures use UTC timestamps for alignment.
+
+This first pass measures Debug diagnostic overhead, including its existing logging.
+It does not establish release-build performance, precise audio latency, or all stress cases.
+An enabled/no-consumer mode B, repeated runs, AP outage/reconnect or larger-catalog/50-check
+stress can be added if a later concern warrants them; they are not required for this accepted spot check.
+Report labels, available FPS/low/frame-time metrics, audio/stutter observations and raw logs.
+If enabled runs are worse beyond repeated-run variation, investigate before adding features.
+
 ## Catalog and TCP diagnostic tools
 
 These tools were migrated from the framework checkout. The Python modules use only the

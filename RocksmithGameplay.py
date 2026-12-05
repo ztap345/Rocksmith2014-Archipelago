@@ -22,6 +22,34 @@ def positive(value, zero=False):
     return type(value) is int and (0 if zero else 1) <= value <= 2**63 - 1
 
 
+def _completion_decision(claim, data):
+    """Return (reason, location) without changing receipts, claims or AP progress."""
+    if not claim:
+        return "Attempt was not observed while assigned and unlocked", None
+    if claim["invalid"]:
+        return claim["invalid"], None
+    if data.get("completion_candidate") is not True or data.get("invalid_reason") != "none":
+        return "Native attempt was not eligible (RR, abandonment, or telemetry fault)", None
+    if (not positive(data.get("active_ms")) or not positive(data.get("captured_elapsed_ms"), True)
+            or data["captured_elapsed_ms"] < claim["started_ms"]):
+        return "Invalid completion timing", None
+    if (not claim["arrangement"]
+            or normalize_id(data.get("arrangement_id_candidate")) != claim["arrangement"]):
+        return "Completion arrangement did not match observed gameplay", None
+
+    row = next(row for row in json.loads(claim["allowed"])
+               if row["persistent_id"] == claim["arrangement"])
+    duration = row.get("song_length_s")
+    # Native active_ms excludes pauses, stopped chart clocks and rewinds.
+    # Review arrival alone can also occur after broken/empty playback.
+    if type(duration) not in (int, float) or not math.isfinite(duration) or duration <= 0:
+        return "Valid catalog duration was not recorded at attempt start; reload catalog and restart", None
+    if data["active_ms"] <= duration * 500:
+        return (f"Insufficient active playback: {data['active_ms'] / 1000:.3f}s; "
+                f"must exceed half of {duration:.3f}s"), None
+    return "accepted", row["location_id"]
+
+
 class GameplayStore(EventStore):
     """Accepted checks stay in a room/mapping-scoped ledger, even after server confirmation."""
 
@@ -97,30 +125,7 @@ class GameplayStore(EventStore):
         if existing:
             return existing[0], existing[1], False
         claim = self.claim(session, data.get("attempt_id")) if positive(data.get("attempt_id")) else None
-        reason, location = "Attempt was not observed while assigned and unlocked", None
-        if claim:
-            reason = claim["invalid"]
-            if not reason and (data.get("completion_candidate") is not True or data.get("invalid_reason") != "none"):
-                reason = "Native attempt was not eligible (RR, abandonment, or telemetry fault)"
-            if not reason and (not positive(data.get("active_ms")) or not positive(data.get("captured_elapsed_ms"), True)
-                               or data["captured_elapsed_ms"] < claim["started_ms"]):
-                reason = "Invalid completion timing"
-            if not reason and (not claim["arrangement"]
-                               or normalize_id(data.get("arrangement_id_candidate")) != claim["arrangement"]):
-                reason = "Completion arrangement did not match observed gameplay"
-            if not reason:
-                row = next(row for row in json.loads(claim["allowed"])
-                           if row["persistent_id"] == claim["arrangement"])
-                duration = row.get("song_length_s")
-                # Native active_ms excludes pauses, stopped chart clocks and rewinds.
-                # Review arrival alone can also occur after broken/empty playback.
-                if type(duration) not in (int, float) or not math.isfinite(duration) or duration <= 0:
-                    reason = "Valid catalog duration was not recorded at attempt start; reload catalog and restart"
-                elif data["active_ms"] <= duration * 500:
-                    reason = (f"Insufficient active playback: {data['active_ms'] / 1000:.3f}s; "
-                              f"must exceed half of {duration:.3f}s")
-                else:
-                    location, reason = row["location_id"], "accepted"
+        reason, location = _completion_decision(claim, data)
         with self.connection:
             self.connection.execute("INSERT INTO completion_decisions VALUES (?,?,?,?,?,?)",
                                     (session, event, reason, claim["room"] if claim else None,
@@ -147,7 +152,6 @@ class AttemptGate:
         self.reset()
 
     def reset(self):
-        self.session = None
         self.previous_id = None
         self.previous_scope = None
         self.previous_allowed = []
@@ -159,7 +163,6 @@ class AttemptGate:
         kind, session = message["type"], message["session_id"]
         if kind == "hello":
             self.reset()
-            self.session = session
             return None
         if kind == "gap":
             self.store.invalidate_session(session, "Native result journal gap")
@@ -305,10 +308,13 @@ class GameplayRuntime:
                 pass
 
     def start(self):
-        self.tasks = [asyncio.create_task(receive_telemetry(self.port, self.store, None, False,
-                                                         self.observe, False, self.transport_status),
-                                          name="Rocksmith telemetry receiver"),
-                      asyncio.create_task(self.reporting_loop(), name="Rocksmith AP check reporting")]
+        self.tasks = [
+            asyncio.create_task(receive_telemetry(
+                port=self.port, store=self.store, catalog=None, verbose=False,
+                observer=self.observe, diagnostic=False, status=self.transport_status),
+                name="Rocksmith telemetry receiver"),
+            asyncio.create_task(self.reporting_loop(), name="Rocksmith AP check reporting"),
+        ]
 
     async def stop(self):
         for task in self.tasks:
