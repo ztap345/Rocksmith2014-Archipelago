@@ -548,9 +548,74 @@ The manual ZIP was read without saving; no manual save or ledger was created. Re
 uses `build/prepare-mixed-game.py` (it refuses an existing fixture directory); ordinary
 `dev.py generate` does not enable item plando by default.
 
+## RSMods launcher telemetry settings
+
+The native launcher's **Archipelago** tab now exposes **Enable Archipelago gameplay
+telemetry** and a bounded local TCP port. Both save to the game's `[Archipelago]` INI
+section and require restarting Rocksmith. The default port remains `53513`; the external
+client already accepts `--telemetry-port` for a custom value. Release DLL telemetry stays
+disabled. No AP server is needed for the settings/transport test below.
+
+Build the **GUI** project in the existing `RSMods/RSMods.sln` (Debug/Win32 maps it to
+Debug/x64). The native build script builds only the DLL. For a controlled GUI build with
+automatic post-build copying disabled, run from the workspace root in a Visual Studio
+Developer PowerShell:
+
+```powershell
+MSBuild RSMods/GUI/GUI.csproj /restore /t:Build /p:Configuration=Debug /p:Platform=x64 /p:PostBuildEvent= /p:PostBuildEventUseInBuild=false
+```
+
+Then, with Rocksmith closed, use the existing workspace commands in Git Bash:
+
+```bash
+bash ./build-rsmods.sh
+bash ./deploy-rsmods.sh
+./RSMods/Installer/Resources/RSModsGUI/RSMods.exe
+```
+
+The normal native build/deploy scripts handle the DLL/PDB; they do not build or install
+the launcher. Open the newly built launcher executable to test the new tab. Its normal
+project build retains the existing runtime-library staging/post-build behavior; no separate
+GUI build script was added. Use only the telemetry controls during this test.
+
+1. In Archipelago, disable telemetry and leave port `53513`. Close/reopen the launcher:
+   confirm both values persist. Close it, launch Rocksmith to the main menu, wait five
+   seconds, and exit. The fresh native log should show `enabled=0` and
+   `hooks=skipped sampling=skipped tcp=skipped`, with no telemetry listener.
+2. Reopen the built launcher, enable telemetry and set port `53514`. Close/reopen it to
+   confirm persistence. Close it and launch Rocksmith again. Start the client from this
+   standalone repo:
+
+   ```bash
+   py -3.13 tools/dev.py client --telemetry-port 53514
+   ```
+
+   Confirm telemetry connects in the client and native log. The startup log should show
+   `enabled=1 port=53514` (with other fields between), `invalid_port=0` and listening on
+   `127.0.0.1:53514`. No song play or AP server connection is required. Close both.
+3. Restore `53513` in the launcher, leaving telemetry enabled. Restart Rocksmith and
+   start `py -3.13 tools/dev.py client` without a port override. Confirm it reconnects,
+   then close the client and game. Report persistence, disabled behavior and both connections.
+
+If an old diagnostic `RSMODS_TELEMETRY_PORT` environment variable is configured, remove it
+from Rocksmith's launch environment before testing INI port selection. The listener remains
+loopback-only. Invalid INI ports fall back to `53513`; an invalid diagnostic override retains
+the configured port. Startup settings do not change a running process.
+
+The December 5 manual sequence passed: the developer confirmed launcher settings persisted,
+telemetry disabled correctly, and client connections worked on custom port 53514 and default
+53513. Rocksmith, client and launcher were closed afterward. The final native log independently
+confirms enabled startup on 53513, a successful client connection/disconnection and clean TCP
+shutdown; disabled/custom-port observations are attributed to the tester's confirmation.
+The controls were subsequently moved into the existing WinForms designer, with named
+handlers and startup loading alongside other mod settings. The launcher build, settings
+regressions and all 134 client tests passed again; an isolated render of the designer tab
+was visually inspected. A brief launcher reopen/edit/reopen check remains for the final
+layout; the native DLL and previously verified port/disable behavior did not change.
+
 ## Telemetry disabled/enabled profiling
 
-The native Debug DLL now reads this hidden setting once at startup from the game's
+The native Debug DLL reads this setting once at startup from the game's
 existing `RSMods.ini`. Add this section once, or edit its existing key; preserve other settings:
 
 ```ini
@@ -562,7 +627,7 @@ EnableTelemetry=0
 behavior. Missing key preserves the previous Debug-enabled default; other values disable
 telemetry and log a warning. Release stays disabled regardless of the setting. Fully close
 Rocksmith before editing and relaunch afterward: this is not a live toggle, because native
-hooks live until process exit. The RSMods launcher checkbox is a later UI task.
+hooks live until process exit. The RSMods launcher now exposes this setting as described above.
 
 First rebuild/deploy through the normal workspace scripts with Rocksmith closed. Deploy
 only the successful build. Use that same DLL and unchanged other INI/game/RTSS settings
