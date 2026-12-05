@@ -14,6 +14,7 @@ Broader song/executable compatibility remains unverified.
 - `rocksmith/`: the generation package and APWorld manifest.
 - `examples/Rocksmith.yaml`: a minimal player configuration.
 - `RocksmithCatalog.py`: standard-library catalog validation and arrangement ID lookup.
+- `RocksmithCatalogScan.py`: asynchronous exporter wrapper with cancellation and validated cache publication.
 - `RocksmithTelemetry.py`: standard-library diagnostic TCP receiver and durable receipts.
 - `RocksmithClient.py`: CommonClient-based AP connection, slot-data and item status.
 - `RocksmithClientUI.py`: server/status controls using Archipelago's existing UI and terminal prompts.
@@ -196,15 +197,13 @@ history rather than applying unlock increments for every received packet. Invali
 data disables progress display. This connection-only test disables telemetry and goal reporting.
 
 The GUI provides server controls, standard terminal prompts, status, AP chat/logs, hints,
-and a Songs tab with the assigned song/arrangement names and availability. Scan controls
-remain future work.
+and Songs/Catalog tabs for assigned arrangement availability and catalog load/scan controls.
 The AP server port (`38281` here) is separate from the RSMods telemetry port (`53513`).
 
 ## First-join arrangement assignment and persistence test
 
-Rocksmith can remain closed. The client uses an already exported catalog; it does not
-scan the installation automatically yet. Use the complete catalog from the earlier
-export, or create one with the exporter described below. These examples use the existing
+Rocksmith can remain closed. Use the Catalog tab to load JSON or scan the installation,
+or use the complete catalog from the earlier export. These examples use the existing
 workspace export `../catalog-tests/2026-11-30/installed-catalog.json`; substitute your path
 if it differs. A future player install will not depend on that development path.
 
@@ -384,6 +383,142 @@ Keep that ledger when pending completions exist. Use `--no-telemetry` for connec
 testing; it also disables gameplay and goal reporting. The standalone diagnostic receiver remains
 available independently and retains its original CLI/receipt format.
 
+## Catalog controls in the client
+
+The **Catalog** tab loads exported JSON and scans installed songs without a terminal
+export command. No native rebuild/deployment or new dependency is needed. Scanning still
+uses the prototype's existing PowerShell 7 (`pwsh`) and parser DLLs from sibling
+`../RSMods/GUI/Lib`; bundling those libraries remains a packaging task. Loading JSON
+does not require PowerShell or the parser libraries.
+
+- **Catalog JSON → Browse → Load Catalog** validates an existing JSON using the same
+  resolver as `/catalog`. The status shows success or the reason it was rejected. Invalid
+  loads disable local catalog readiness rather than pretending the previous file loaded.
+- **Rocksmith installation folder → Browse → Scan Installed Songs** reads base-game and
+  installed PC DLC manifests. Choose the folder containing Rocksmith2014.exe and songs.psarc.
+  In either picker you can type a folder path and press Enter to change drives/folders.
+- Progress is displayed above the controls; **Cancel** stops the current operation. Only
+  one UI/terminal catalog operation runs at a time. Scanning runs as a hidden asynchronous
+  PowerShell process, and validation/file reads run off the UI loop.
+- A successful complete scan atomically refreshes `local-data/catalog.json` and loads it.
+  It never overwrites the JSON selected in the load field unless that file is the managed
+  cache itself. Failed/incomplete/cancelled scans preserve the prior cache and loaded
+  catalog. Closing the client waits for scanner termination/temporary-file cleanup.
+- Cache output is outside the game installation. Scans read metadata, do not modify game
+  files, and are best run with Rocksmith closed to avoid competing for CPU/disk resources.
+  This is a full rescan; incremental archive caching is still deferred.
+- Loading/rescanning does not reroll an existing room's assignments. Missing/ambiguous
+  assigned IDs remain unavailable. A stored room mapping still needs current catalog
+  verification. The managed cache auto-loads on later client starts; other chosen JSON
+  paths can be selected again or supplied with `--catalog`.
+
+Manual UI test (keep Rocksmith closed):
+
+```bash
+py -3.13 tools/dev.py client --no-telemetry
+```
+
+1. Open Catalog, browse to `build/mixed-game-test/catalog.json`, and Load Catalog. Expect
+   two records. Choose a bad/missing JSON path and verify the error, then reload the valid file.
+2. Select `G:\SteamLibrary\steamapps\common\Rocksmith2014` as the game folder. Start a
+   scan and Cancel while progress is visible. The previously loaded catalog should remain.
+3. Scan again and let it finish. Expect the loaded path to become `local-data/catalog.json`
+   and the status to show the full library's record count. Current automated GUI run loaded
+   7,677 records; the count can change when your installed library changes.
+4. Restart the client with the same command and verify the managed cache auto-loads.
+5. Optionally start the existing mixed-game server and connect as RocksmithTest. Confirm
+   its completed progress/assignment is restored, record the fingerprint in Songs, then
+   rescan and confirm the fingerprint and progress do not change. No song play is needed.
+6. Close the client; if you started the server, exit it normally. Report scan/load/cancel
+   behavior and any UI issue. Game-folder/alternate-load-path preferences are not yet persisted.
+
+The local real-exporter/GUI test covered invalid/valid load, cancelling an actual scan,
+full installed-library scan/load, file chooser and unchanged server assignment. Output
+was redirected to an ignored test cache so it did not replace the user's managed cache.
+The developer's December 5 manual scan/load/cancel/restart sequence passed. Its full
+scan produced 7,677 records from 1,707 archives with zero errors; startup auto-load was
+independently confirmed in the new client process's log.
+
+**Deferred UI cleanup/improvement:** Keep the current Songs and Catalog interfaces during
+debugging/testing. Before player-facing distribution, improve Songs information grouping
+(song, artist, arrangement, check/availability), long-name/path wrapping, scrolling/window
+resizing, consistent controls/spacing and Catalog picker/progress/error presentation. Check
+keyboard focus and navigation. Preserve check order, fixed room assignments, eligibility,
+scan cancellation and validation behavior; UI polish must not change gameplay/check logic.
+
+## Mixed-game local test: Rocksmith and APQuest
+
+A fresh controlled two-player room is prepared under ignored `build/mixed-game-test/`,
+seed 12349, with slots **RocksmithTest** and **QuestTest**. It uses the pinned environment's
+built-in APQuest. No new dependency, native rebuild or deployment is required. Set
+`[Archipelago] EnableTelemetry=1` and restart Rocksmith if needed; close any separate receiver.
+The selected catalog contains only South Park Theme and 18 And Life primary Lead.
+
+Generation used core item plando, with normal pool removal and beatability validation:
+
+| Location | Item recipient |
+|---|---|
+| Rocksmith Song Check 01: South Park Theme Lead | Sword for QuestTest |
+| APQuest Bottom Left Chest | Song Unlock for RocksmithTest |
+| Rocksmith Song Check 02: 18 And Life Lead | Encore Clear for RocksmithTest |
+| APQuest Top Middle Chest | Key for QuestTest |
+| APQuest Bottom Right Room Left Chest | Shield for QuestTest |
+
+This deliberate fixture verifies cross-game delivery without relying on random placements
+or changing world/client logic. Its two reciprocal deliveries use real networked items.
+Run these from the standalone repository in separate Git Bash terminals:
+
+```bash
+py -3.13 tools/dev.py server build/mixed-game-test/output/AP_93177170670514137506.zip --host 127.0.0.1 --port 38281
+```
+
+```bash
+py -3.13 tools/dev.py client --catalog build/mixed-game-test/catalog.json --gameplay-store build/mixed-game-test/gameplay.sqlite3
+```
+
+```bash
+py -3.13 build/mixed-game-test/launch-apquest.py --connect 127.0.0.1:38281 --name QuestTest
+```
+
+The ignored APQuest helper reuses the managed interpreter, imports worlds before startup
+to avoid the known launcher issue, and calls APQuest's actual client entry point. It does
+not modify the framework. Connect the Rocksmith client as RocksmithTest. APQuest should
+auto-connect as QuestTest; select its APQuest tab to play. Click inside the game board for
+keyboard focus. WASD/arrows move and Space interacts/swings the sword. Lower APQuest's
+volume while playing Rocksmith if needed.
+
+1. Confirm both clients joined the same room. Rocksmith shows South Park Theme Available,
+   18 And Life Locked and zero Song Unlocks. Do not open APQuest's Bottom Left Chest yet.
+2. Wait for Rocksmith assignment/catalog/telemetry readiness, then play South Park Theme
+   Lead to natural results without RR. Expect one Rocksmith check and Sword delivered to
+   QuestTest, visible in APQuest's inventory. Rocksmith still has zero Song Unlocks, its
+   second check stays Locked and no Rocksmith goal is reported.
+3. Disconnect only the Rocksmith AP client. In APQuest open Bottom Left Chest (left of
+   your starting position) with Space while adjacent/facing it. The server should send
+   Song Unlock to RocksmithTest. Reconnect the Rocksmith client; expect one unlock,
+   18 And Life Available and the identical arrangement mapping, without a duplicate Sword.
+4. Return to song options, wait five seconds after readiness and play 18 And Life primary
+   Lead through results without RR. Expect two Rocksmith checks, exactly one Song Unlock
+   plus one Encore Clear received by Rocksmith, and its goal reported. No accuracy threshold.
+5. Finish APQuest: Top Middle Chest holds Key; use Sword to remove the bush blocking the
+   bottom-right room, whose left chest holds Shield. Open the upper-left room with Key,
+   activate its button, then defeat the dragon in the upper-right room. Expect QuestTest's
+   goal and the server reporting that both players completed their goals. Avoid cheat,
+   release or collect commands before verifying the reciprocal item deliveries.
+6. Restart the Rocksmith client and reconnect once more; expect the same two checks/items
+   and mapping without another reward. Close Rocksmith and both clients, then use `/save`
+   and `/exit` in the server. Report delivery/goal results and any unexpected behavior.
+
+Prepared locally: actual mixed-world generation/beatability and placements verified; a
+disposable real AP server, production Rocksmith receiver/client and real APQuest GUI/game
+inventory passed a smoke test with synthetic native completions and a simulated chest
+location event. The subsequent December 5 manual sequence passed: actual song/chest play,
+both cross-game deliveries, offline unlock recovery, both goals and reconnect without
+duplicate rewards were confirmed by the developer and corroborated by logs/ledger.
+The manual ZIP was read without saving; no manual save or ledger was created. Recreating this local fixture
+uses `build/prepare-mixed-game.py` (it refuses an existing fixture directory); ordinary
+`dev.py generate` does not enable item plando by default.
+
 ## Telemetry disabled/enabled profiling
 
 The native Debug DLL now reads this hidden setting once at startup from the game's
@@ -548,7 +683,7 @@ py -3.13 -m unittest discover -s tests -p test_telemetry.py -v
 ```
 
 This migration preserves catalog schema 1, TCP protocol 1, and the receipt schema.
-Incremental per-archive caching and automatic scanner controls remain future work.
+Incremental per-archive caching remains future work; scan/load controls are in the Catalog tab.
 First-join assignment/persistence and networked gameplay reporting are integrated above.
 
 The RSMods DLL remains a separate native project providing read-only gameplay telemetry

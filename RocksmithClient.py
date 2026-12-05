@@ -12,6 +12,7 @@ from CommonClient import ClientCommandProcessor, CommonContext
 from Utils import async_start
 from MultiServer import mark_raw
 from RocksmithCatalog import Catalog, CatalogError
+from RocksmithCatalogScan import CatalogScanError, DEFAULT_CATALOG_PATH, scan_catalog
 from RocksmithAssignments import AssignmentError, build_mapping, digest, local_issues, storage_key, validate_mapping
 from worlds.rocksmith.items import GAME, ITEM_NAME_TO_ID
 from worlds.rocksmith.locations import LOCATION_NAME_TO_ID, MAX_SONG_CHECKS
@@ -70,7 +71,8 @@ class RocksmithCommandProcessor(ClientCommandProcessor):
             return True
         if len(path) >= 2 and path[0] == path[-1] and path[0] in {'"', "'"}:
             path = path[1:-1]
-        async_start(self.ctx.load_catalog(Path(path)))
+        if not self.ctx.begin_catalog_load(Path(path)):
+            self.output("A catalog operation is running. Wait or cancel it in the Catalog tab.")
         return True
 
     def _cmd_songs(self) -> bool:
@@ -99,6 +101,9 @@ class RocksmithContext(CommonContext):
         self.catalog: Catalog | None = catalog
         self.catalog_path: Path | None = None
         self.catalog_error: str | None = None
+        self.catalog_status = (f"{len(catalog.records)} catalog records loaded." if catalog else
+                               "Load a catalog JSON or scan your installed songs.")
+        self.catalog_task = None
         self._catalog_generation = 0
         self._assignment_generation = 0
         self._assignment_task = None
@@ -141,6 +146,10 @@ class RocksmithContext(CommonContext):
     async def shutdown(self):
         self.disconnected_intentionally = True
         self._release_pending_prompts()
+        if self.catalog_task:
+            self.catalog_task.cancel()
+            await asyncio.gather(self.catalog_task, return_exceptions=True)
+            self.catalog_task = None
         task = self._assignment_task
         self._reset_assignment()
         if task:
@@ -308,7 +317,49 @@ class RocksmithContext(CommonContext):
             if generation == self._assignment_generation:
                 self._assignment_task = None
 
+    @property
+    def catalog_busy(self):
+        return self.catalog_task is not None and not self.catalog_task.done()
+
+    def _begin_catalog_operation(self, operation, *args):
+        if self.catalog_busy:
+            return False
+        self.catalog_task = asyncio.create_task(self._run_catalog_operation(operation, *args),
+                                                name="Rocksmith catalog operation")
+        return True
+
+    def begin_catalog_load(self, path):
+        return self._begin_catalog_operation(self.load_catalog, path)
+
+    def begin_catalog_scan(self, game_directory):
+        return self._begin_catalog_operation(self._scan_and_load_catalog, game_directory)
+
+    def cancel_catalog_operation(self):
+        if self.catalog_busy:
+            self.catalog_task.cancel()
+
+    async def _run_catalog_operation(self, operation, *args):
+        try:
+            return await operation(*args)
+        except asyncio.CancelledError:
+            self.catalog_status = "Catalog operation cancelled."
+            raise
+        except (CatalogScanError, OSError) as error:
+            self.catalog_status = str(error)
+            logger.error("Catalog scan failed: %s", error)
+            return False
+
+    def _catalog_scan_progress(self, line):
+        self.catalog_status = "Scanning: " + line[:500]
+        logger.info("Catalog scan: %s", line)
+
+    async def _scan_and_load_catalog(self, game_directory):
+        self.catalog_status = "Scanning installed songs…"
+        path = await scan_catalog(game_directory, progress=self._catalog_scan_progress)
+        return await self.load_catalog(path)
+
     async def load_catalog(self, path):
+        self.catalog_status = "Loading catalog…"
         self._catalog_generation += 1
         generation = self._catalog_generation
         if self._assignment_task:
@@ -325,12 +376,14 @@ class RocksmithContext(CommonContext):
             if generation != self._catalog_generation:
                 return False
             self.catalog, self.catalog_path = loaded, Path(path).resolve()
+            self.catalog_status = f"Loaded {len(loaded.records)} arrangement records. Existing room assignments are unchanged."
             logger.info("Loaded catalog: %d arrangement records from %s", len(loaded.records), self.catalog_path)
         except (CatalogError, OSError) as error:
             if generation != self._catalog_generation:
                 return False
             self.catalog_path = None
             self.catalog_error = str(error)
+            self.catalog_status = f"Catalog not loaded: {error}"
             logger.error("Catalog could not be loaded: %s", error)
         self._start_assignment()
         return self.catalog is not None
@@ -415,7 +468,7 @@ async def run_client(args):
     try:
         catalog_path = args.catalog
         if catalog_path is None:
-            default = Path(__file__).resolve().parent / "local-data" / "catalog.json"
+            default = DEFAULT_CATALOG_PATH
             catalog_path = default if default.is_file() else None
         if catalog_path:
             await ctx.load_catalog(catalog_path)
