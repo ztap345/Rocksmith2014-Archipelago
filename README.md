@@ -4,7 +4,10 @@ Standalone APWorld prototype for the Windows Steam version of Rocksmith 2014 Rem
 This prototype supports seed generation, a read-only local catalog exporter/resolver,
 and a diagnostic TCP receiver. The external client can authenticate with an Archipelago
 server, receive items, assign local arrangements on first join, and restore the same
-assignment from the room save. Gameplay-to-location reporting is not connected yet.
+assignment from the room save. Eligible observed gameplay completions can now report
+AP checks and the final goal. The December 4 South Park Theme test verified abandonment/RR
+exclusion, valid completion, offline recovery, reconnect and goal without duplicate rewards.
+Broader song/executable compatibility remains unverified.
 
 ## Repository layout
 
@@ -15,6 +18,7 @@ assignment from the room save. Gameplay-to-location reporting is not connected y
 - `RocksmithClient.py`: CommonClient-based AP connection, slot-data and item status.
 - `RocksmithClientUI.py`: server/status controls using Archipelago's existing UI and terminal prompts.
 - `RocksmithAssignments.py`: deterministic proposals and validation of server-stored arrangement mappings.
+- `RocksmithGameplay.py`: observed-attempt authorization, durable accepted checks and AP goal reporting.
 - `ExportRocksmithCatalog.ps1`: read-only archive metadata exporter (PowerShell 7).
 - `tests/`: world, catalog, receiver, and optional native transport tests.
 - `archipelago-dev.json`: upstream source commit, archive checksum, and development Python version.
@@ -38,9 +42,9 @@ The final check has a locked, network-addressed `Encore Clear` item; receiving i
 satisfies the world goal. `Practice Token` is repeatable filler for AP common options.
 These are provisional scaffold rules, not finalized gameplay balance.
 
-Logical access will be enforced by the future client. This scaffold does not hide songs
-inside Rocksmith. The intended completion requirement is an eligible attempt reaching
-results, with Riff Repeater invalidating that attempt. Time and accuracy thresholds,
+Logical access is enforced by the client; this prototype does not hide songs inside
+Rocksmith. Completion requires an eligible observed attempt reaching results, with Riff
+Repeater invalidating that attempt. Time and accuracy thresholds,
 arrangement-mode options, and mastery or score checks are deferred.
 
 Locations have stable IDs independent of the installed library. The experimental item
@@ -126,9 +130,9 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Next milestones
 
-1. Validate first-join assignment and room-save persistence with the developer's local server.
+1. Validate eligible gameplay checks and goal reporting in Rocksmith against the local AP server.
 2. Add scan controls and incremental archive caching; this prototype currently loads exported catalog JSON.
-3. Connect eligible completion telemetry to assigned checks and report goal completion.
+3. Validate the complete loop in a mixed-game multiworld, including reconnect/offline cases.
 4. Validate installation and generation through a compatible stock Archipelago launcher.
 5. Future task when ready: add GitHub Actions using the pinned development dependency
    to run tests, generate a test seed, and publish build artifacts. No workflow is included yet.
@@ -153,7 +157,7 @@ py -3.13 tools/dev.py server build/generation/AP_13515657874892102023.zip --host
 In a second terminal, open the graphical client:
 
 ```bash
-py -3.13 tools/dev.py client
+py -3.13 tools/dev.py client --no-telemetry
 ```
 
 1. Enter server `127.0.0.1:38281` and click **Connect**. When the built-in terminal prompts
@@ -182,14 +186,14 @@ For a server-restart test that retains items, omit `--disable_save` and use the 
 ZIP/save on restart. For a terminal-only client:
 
 ```bash
-py -3.13 tools/dev.py client --nogui --connect 127.0.0.1:38281 --slot RocksmithPlayer
+py -3.13 tools/dev.py client --nogui --connect 127.0.0.1:38281 --slot RocksmithPlayer --no-telemetry
 ```
 
 Use `/status` to inspect synchronized state, `/disconnect` and `/connect` to reconnect,
 and `/exit` to close. The server command forwards its arguments to AP's stock MultiServer.
 The client uses CommonClient's indexed item history; replay/sync replaces or extends that
 history rather than applying unlock increments for every received packet. Invalid slot
-data disables progress display. Receiving `Encore Clear` does not report goal yet.
+data disables progress display. This connection-only test disables telemetry and goal reporting.
 
 The GUI provides server controls, standard terminal prompts, status, AP chat/logs, hints,
 and a Songs tab with the assigned song/arrangement names and availability. Scan controls
@@ -214,7 +218,7 @@ py -3.13 tools/dev.py server build/assignment-test/AP_13515657874892102023.zip -
 In a second Git Bash terminal:
 
 ```bash
-py -3.13 tools/dev.py client --catalog ../catalog-tests/2026-11-30/installed-catalog.json
+py -3.13 tools/dev.py client --catalog ../catalog-tests/2026-11-30/installed-catalog.json --no-telemetry
 ```
 
 1. Connect to `127.0.0.1:38281` and answer the slot prompt with `RocksmithPlayer`.
@@ -271,8 +275,114 @@ room/save starts a new assignment. Standard AP DataStorage is shared by authenti
 clients; the key namespace and validation are application safeguards, not per-slot server
 access controls. Unexpected changes to the active server mapping block availability.
 
-No AP location checks or goal status are sent by this feature. The new Songs tab and mapping
-readiness will be used by the later gameplay integration.
+Assignment alone sends no location checks or goal status. Gameplay reporting is described below.
+
+## Gameplay check and goal test
+
+The client now includes the read-only telemetry receiver. Close any separate
+`RocksmithTelemetry.py` receiver and other Rocksmith AP clients before testing; the DLL
+bridge has one active consumer. Use the existing tested telemetry DLL. This change does
+not require rebuilding/deploying RSMods. Launch Rocksmith normally through Steam.
+
+A fresh one-check fixture (seed 12346) is prepared locally for **South Park Theme by Primus — Lead**,
+PersistentID `86B6B5773BD33AB14A73C584C1A320CA`. To reproduce preparation from your full export:
+
+```bash
+py -3.13 tools/dev.py gameplay-fixture --catalog ../catalog-tests/2026-11-30/installed-catalog.json --arrangement-id 86B6B5773BD33AB14A73C584C1A320CA --output build/gameplay-majority-test
+py -3.13 tools/dev.py generate --players build/gameplay-majority-test/Players --output build/gameplay-majority-test/output --seed 12346
+```
+
+The helper writes only a selected metadata catalog and one-check YAML under ignored
+`build/gameplay-majority-test/`; it does not modify the full export. The original
+`build/gameplay-test/` room/ledger and premature-completion evidence are preserved. For a fresh repeat, use a new
+fixture/output directory and gameplay store, or a different generation seed. The same
+seed/team/slot/mapping represents the same progress even if its ZIP is copied elsewhere.
+Keep existing room saves and ledgers when pending completions exist.
+
+Start the server in the first Git Bash terminal, with saving enabled:
+
+```bash
+py -3.13 tools/dev.py server build/gameplay-majority-test/output/AP_93536712667786635593.zip --host 127.0.0.1 --port 38281
+```
+
+In another terminal:
+
+```bash
+py -3.13 tools/dev.py client --catalog build/gameplay-majority-test/catalog.json --gameplay-store build/gameplay-majority-test/gameplay.sqlite3
+```
+
+1. Connect as **RocksmithTest**. In Songs, expect the single South Park Theme Lead
+   arrangement to be Available. Start Rocksmith and wait at the main menu/song options for
+   five seconds after the client shows its assignment/catalog verified and telemetry connected.
+   No AP checks or goal should exist yet. Wait for readiness before every new test attempt.
+   Plug in the guitar for this playback test and confirm notes/music actually advance.
+   If playback stalls or jumps to results early, expect an insufficient-active-playback
+   rejection and no check; report it before continuing. A disconnected guitar's role in
+   the earlier failure is unconfirmed. Successful hits are not required.
+2. Enter the assigned arrangement, play briefly and exit the song. Expect no check or goal.
+3. Launch it again, open RR, resume the song and let it reach results. Expect no check or goal;
+   the client should explain that the attempt/completion was ineligible. Opening RR invalidates
+   the attempt even if you later resume full-song playback.
+4. Launch a fresh full-song attempt. Pause/resume once, then use Restart and confirm the song
+   returns to the beginning. Wait five seconds and confirm the client says it is tracking an
+   eligible attempt. In the AP server, enter `/save`, then `/exit`, leaving the game/client
+   running. Resume the game if switching windows paused it. Let the song finish without RR.
+   Expect a locally stored completion, with no AP confirmation yet. Accuracy is not a requirement.
+5. Close/reopen the client using the same command/gameplay store, then restart the same AP
+   server command/seed/save. Reconnect as RocksmithTest. After assignment restoration, expect
+   exactly one AP check, one Encore Clear item, a Completed Songs row and goal reported.
+6. Disconnect/reconnect and restart the client once more. Expect one completed check and the
+   same item/goal state without another reward. An old results screen/retained snapshot must
+   not grant new credit. Starting a new song while disconnected is not eligible; step 4 uses
+   a previously armed attempt. For a separate online-completion test, prepare a fresh room
+   and leave the server running during the final qualifying attempt instead.
+7. Close the game/client and exit the server normally. Report the actual outcome and any
+   rejected-completion reason. AP logs are in the managed source's `logs/`; the gameplay ledger
+   for this sequence is `build/gameplay-majority-test/gameplay.sqlite3`. Ordinary client runs default
+   to `logs/rocksmith-gameplay.sqlite3` in this repository.
+
+The client needs a fresh observed native attempt ID after readiness. If it attaches mid-song
+without an existing recorded claim, or readiness/unlocks arrive between the boundary samples,
+it conservatively requires a launch/restart. Pause/resume does not create a new attempt; Restart
+does. A stable eligible full-song gameplay snapshot must identify the assigned arrangement.
+Completion packets must match that identity, native attempt, eligibility and timing. Preview
+song events and historical percentages are not used as completion identities.
+
+Review arrival also requires **more than half the catalog song duration in native tracked
+active playback**. For this 38.127-second arrangement, at least 19,064 ms must be recorded.
+Paused time, stopped chart clocks and rewind intervals do not accumulate active time;
+Restart starts from zero and RR still invalidates the attempt. This is a majority-playback
+sanity check, not a precise chart-coverage or accuracy requirement. Zero hits (or unavailable
+note counters) do not block a completion with sufficient playback evidence. A missing/zero
+catalog duration blocks completion rather than falling back to review alone. Duration is
+saved in the attempt claim at authorization, so offline/replayed results use the same value
+after catalog reload or client restart. Older claims lacking duration require a fresh attempt.
+Existing accepted checks are not revoked; use the new room/ledger for this corrected test.
+
+The client stores raw results and its durable decision/accepted-check ledger before ACKing the
+native result. Duplicate/replayed results cannot add another check. If a crash happens between
+raw receipt and decision, unacknowledged replay can finish the decision. Accepted checks stay
+scoped to the AP seed/team/slot and exact mapping fingerprint, survive client restarts, and are
+resent only when the same validated room still reports them missing and their unlock requirement
+is met. They are never applied to another room/mapping. The server still provides authoritative
+checked-location/item state. Pending rows become Completed only after AP confirms the check.
+
+Goal reporting requires both the final location in AP's checked set and Encore Clear in its
+synchronized item history. Merely receiving that item without the final check does not report
+goal. The condition is revalidated after reconnect; this supports co-op/server-confirmed progress.
+
+Only starts observed while assignment, catalog and AP item state are ready can be authorized.
+An already authorized attempt may finish during an AP outage and queue its check. A native
+transport reconnect can recover a previously recorded claim/result, but an unobserved attempt
+start is never inferred from a retained result. A native journal gap invalidates affected claims
+and requires a fresh attempt. The DLL's replay journal remains process-local and bounded: a
+result never received before the game exits cannot be recovered from it.
+
+The integrated receiver defaults to loopback port 53513. `--telemetry-port` must match the DLL;
+the AP server port is separate. `--gameplay-store <path>` selects a different durable ledger.
+Keep that ledger when pending completions exist. Use `--no-telemetry` for connection/assignment-only
+testing; it also disables gameplay and goal reporting. The standalone diagnostic receiver remains
+available independently and retains its original CLI/receipt format.
 
 ## Catalog and TCP diagnostic tools
 
@@ -336,9 +446,9 @@ py -3.13 -m unittest discover -s tests -p test_telemetry.py -v
 ```
 
 This migration preserves catalog schema 1, TCP protocol 1, and the receipt schema.
-Incremental per-archive caching, first-join assignment/persistence, and networked client
-integration remain future work.
+Incremental per-archive caching and automatic scanner controls remain future work.
+First-join assignment/persistence and networked gameplay reporting are integrated above.
 
 The RSMods DLL remains a separate native project providing read-only gameplay telemetry
-over localhost TCP. Its existing diagnostic runtime evidence does not yet establish an
-end-to-end Archipelago check.
+over localhost TCP. End-to-end check/item/goal reporting has runtime evidence on the tested
+South Park Theme Lead configuration; other songs/builds and public hosting need validation.

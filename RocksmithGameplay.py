@@ -1,0 +1,317 @@
+"""Completion policy, durable AP check ledger and integrated read-only telemetry consumer."""
+
+import asyncio
+import json
+import logging
+import math
+from pathlib import Path
+import sqlite3
+
+from NetUtils import ClientStatus
+from websockets.exceptions import ConnectionClosed
+from worlds.rocksmith.items import ITEM_NAME_TO_ID
+from RocksmithAssignments import storage_key
+from RocksmithCatalog import normalize_id
+from RocksmithTelemetry import EventStore, run as receive_telemetry
+
+logger = logging.getLogger("Client")
+DEFAULT_STORE = Path(__file__).resolve().parent / "logs" / "rocksmith-gameplay.sqlite3"
+
+
+def positive(value, zero=False):
+    return type(value) is int and (0 if zero else 1) <= value <= 2**63 - 1
+
+
+class GameplayStore(EventStore):
+    """Accepted checks stay in a room/mapping-scoped ledger, even after server confirmation."""
+
+    def __init__(self, path):
+        super().__init__(path)
+        if self.connection.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
+            self.close()
+            raise ValueError("Unsupported gameplay ledger schema; use a compatible client/store.")
+        self.connection.executescript("""
+            CREATE TABLE IF NOT EXISTS attempt_claims (
+                session TEXT NOT NULL, attempt INTEGER NOT NULL, room TEXT NOT NULL, mapping TEXT NOT NULL,
+                allowed TEXT NOT NULL, started_ms INTEGER NOT NULL, arrangement TEXT, invalid TEXT,
+                PRIMARY KEY(session, attempt));
+            CREATE TABLE IF NOT EXISTS completion_decisions (
+                session TEXT NOT NULL, event INTEGER NOT NULL, reason TEXT NOT NULL,
+                room TEXT, mapping TEXT, location INTEGER, PRIMARY KEY(session, event));
+            CREATE TABLE IF NOT EXISTS accepted_checks (
+                room TEXT NOT NULL, mapping TEXT NOT NULL, location INTEGER NOT NULL,
+                session TEXT NOT NULL, event INTEGER NOT NULL, PRIMARY KEY(room, mapping, location));
+            PRAGMA user_version=1;
+        """)
+
+    def claim(self, session, attempt):
+        row = self.connection.execute(
+            "SELECT room,mapping,allowed,started_ms,arrangement,invalid FROM attempt_claims WHERE session=? AND attempt=?",
+            (session, attempt)).fetchone()
+        if row is None:
+            return None
+        return dict(zip(("room", "mapping", "allowed", "started_ms", "arrangement", "invalid"), row))
+
+    def begin(self, session, attempt, scope, allowed, elapsed):
+        with self.connection:
+            self.connection.execute("INSERT OR IGNORE INTO attempt_claims VALUES (?,?,?,?,?,?,NULL,NULL)",
+                                    (session, attempt, *scope, json.dumps(allowed, sort_keys=True), elapsed))
+
+    def invalidate(self, session, attempt, reason):
+        with self.connection:
+            self.connection.execute("UPDATE attempt_claims SET invalid=COALESCE(invalid,?) WHERE session=? AND attempt=?",
+                                    (reason, session, attempt))
+
+    def invalidate_session(self, session, reason):
+        with self.connection:
+            self.connection.execute("UPDATE attempt_claims SET invalid=COALESCE(invalid,?) WHERE session=?", (reason, session))
+
+    def change_room(self, room):
+        with self.connection:
+            self.connection.execute("UPDATE attempt_claims SET invalid=COALESCE(invalid,'AP room changed') WHERE room!=?",
+                                    (room,))
+
+    def invalidate_scope(self, scope, reason):
+        with self.connection:
+            self.connection.execute("UPDATE attempt_claims SET invalid=COALESCE(invalid,?) WHERE room=? AND mapping=?",
+                                    (reason, *scope))
+
+    def bind(self, session, attempt, arrangement):
+        claim = self.claim(session, attempt)
+        if claim is None or claim["invalid"]:
+            return
+        allowed = json.loads(claim["allowed"])
+        if arrangement not in {row["persistent_id"] for row in allowed}:
+            self.invalidate(session, attempt, "Arrangement was not assigned and unlocked at attempt start")
+        elif claim["arrangement"] and claim["arrangement"] != arrangement:
+            self.invalidate(session, attempt, "Arrangement changed during attempt")
+        elif claim["arrangement"] is None:
+            with self.connection:
+                self.connection.execute("UPDATE attempt_claims SET arrangement=? WHERE session=? AND attempt=?",
+                                        (arrangement, session, attempt))
+
+    def decide(self, message):
+        session, event, data = message["session_id"], message["event_id"], message["data"]
+        existing = self.connection.execute("SELECT reason,location FROM completion_decisions WHERE session=? AND event=?",
+                                           (session, event)).fetchone()
+        if existing:
+            return existing[0], existing[1], False
+        claim = self.claim(session, data.get("attempt_id")) if positive(data.get("attempt_id")) else None
+        reason, location = "Attempt was not observed while assigned and unlocked", None
+        if claim:
+            reason = claim["invalid"]
+            if not reason and (data.get("completion_candidate") is not True or data.get("invalid_reason") != "none"):
+                reason = "Native attempt was not eligible (RR, abandonment, or telemetry fault)"
+            if not reason and (not positive(data.get("active_ms")) or not positive(data.get("captured_elapsed_ms"), True)
+                               or data["captured_elapsed_ms"] < claim["started_ms"]):
+                reason = "Invalid completion timing"
+            if not reason and (not claim["arrangement"]
+                               or normalize_id(data.get("arrangement_id_candidate")) != claim["arrangement"]):
+                reason = "Completion arrangement did not match observed gameplay"
+            if not reason:
+                row = next(row for row in json.loads(claim["allowed"])
+                           if row["persistent_id"] == claim["arrangement"])
+                duration = row.get("song_length_s")
+                # Native active_ms excludes pauses, stopped chart clocks and rewinds.
+                # Review arrival alone can also occur after broken/empty playback.
+                if type(duration) not in (int, float) or not math.isfinite(duration) or duration <= 0:
+                    reason = "Valid catalog duration was not recorded at attempt start; reload catalog and restart"
+                elif data["active_ms"] <= duration * 500:
+                    reason = (f"Insufficient active playback: {data['active_ms'] / 1000:.3f}s; "
+                              f"must exceed half of {duration:.3f}s")
+                else:
+                    location, reason = row["location_id"], "accepted"
+        with self.connection:
+            self.connection.execute("INSERT INTO completion_decisions VALUES (?,?,?,?,?,?)",
+                                    (session, event, reason, claim["room"] if claim else None,
+                                     claim["mapping"] if claim else None, location))
+            if location is not None:
+                self.connection.execute("INSERT OR IGNORE INTO accepted_checks VALUES (?,?,?,?,?)",
+                                        (claim["room"], claim["mapping"], location, session, event))
+        return reason, location, True
+
+    def checks(self, scope):
+        return {row[0] for row in self.connection.execute(
+            "SELECT location FROM accepted_checks WHERE room=? AND mapping=?", scope)}
+
+
+class AttemptGate:
+    """Never arm the first active snapshot on attach; only a new observed attempt ID.
+
+    Eligibility must exist at both surrounding snapshots. Unknown start ordering is
+    deliberately conservative: wait for readiness and then launch/restart the song.
+    """
+
+    def __init__(self, store, authorization):
+        self.store, self.authorization = store, authorization
+        self.reset()
+
+    def reset(self):
+        self.session = None
+        self.previous_id = None
+        self.previous_scope = None
+        self.previous_allowed = []
+
+    def clear_authorization(self):
+        self.previous_scope, self.previous_allowed = None, []
+
+    def observe(self, message):
+        kind, session = message["type"], message["session_id"]
+        if kind == "hello":
+            self.reset()
+            self.session = session
+            return None
+        if kind == "gap":
+            self.store.invalidate_session(session, "Native result journal gap")
+            self.previous_id = None
+            self.previous_allowed = []
+            return None
+        if kind == "result":
+            return self.store.decide(message)
+        if kind != "snapshot":
+            return None
+        data = message["data"]
+        attempt = data.get("attempt", {})
+        attempt_id, elapsed = attempt.get("id"), data.get("elapsed_ms")
+        if data.get("status") != "observing" or not positive(attempt_id, True) or not positive(elapsed, True):
+            self.previous_id, self.previous_allowed, self.previous_scope = None, [], None
+            return None
+        scope, allowed = self.authorization()
+        new_attempt = self.previous_id is not None and attempt_id > self.previous_id
+        if new_attempt and attempt.get("open") is True and attempt.get("eligible") is True and scope == self.previous_scope:
+            before = {row["location_id"] for row in self.previous_allowed}
+            eligible = [row for row in allowed if row["location_id"] in before]
+            if scope and eligible:
+                self.store.begin(session, attempt_id, scope, eligible, elapsed)
+        if attempt.get("open") is True:
+            if attempt.get("eligible") is not True or attempt.get("invalid_reason") != "none":
+                self.store.invalidate(session, attempt_id, "Native attempt became ineligible")
+            # RR presentation may linger just after Restart. Bind only in full-song gameplay;
+            # native eligibility remains the authority for RR invalidation/restart recovery.
+            chart = data.get("timer", {}).get("chart_s")
+            hooks = data.get("hooks", {})
+            if (data.get("menu") in {"LearnASong_Game", "LearnASong_Pause"} and data.get("rr_active") is False
+                    and all(hooks.get(name) is True for name in ("resume", "restart", "rr"))
+                    and type(chart) in (int, float) and math.isfinite(chart) and chart >= 0):
+                arrangement = normalize_id(data.get("identity", {}).get("arrangement_id"))
+                if arrangement:
+                    self.store.bind(session, attempt_id, arrangement)
+        self.previous_id, self.previous_scope, self.previous_allowed = attempt_id, scope, allowed
+        return None
+
+
+class GameplayRuntime:
+    def __init__(self, ctx, path=DEFAULT_STORE, port=53513):
+        self.ctx, self.port = ctx, port
+        self.store = GameplayStore(Path(path))
+        self.gate = AttemptGate(self.store, self.authorization)
+        self.wakeup = asyncio.Event()
+        self.status = f"Waiting for Rocksmith on 127.0.0.1:{port}"
+        self.last_decision = ""
+        self.tasks = []
+
+    def authorization(self):
+        ctx = self.ctx
+        if not ctx.assignment_ready or not ctx.server or not ctx.server.socket.open:
+            return None, []
+        scope = (ctx.mapping_key, ctx.mapping_hash)
+        checks = {check["location_id"]: check for check in ctx.slot_data["checks"]}
+        # Freeze local duration with the authorization claim for offline/replayed results.
+        # Do not change the room's persisted arrangement mapping or its fingerprint.
+        allowed = []
+        for row in ctx.mapping["assignments"]:
+            if (row["location_id"] not in ctx.checked_locations
+                    and checks[row["location_id"]]["required_song_unlocks"] <= ctx.song_unlocks):
+                resolution = ctx.catalog.resolve(row["persistent_id"])
+                duration = resolution.matches[0].song_length_s if resolution.status == "resolved" else None
+                allowed.append({**row, "song_length_s": duration})
+        return scope, allowed
+
+    def ap_connected(self):
+        ctx = self.ctx
+        self.gate.clear_authorization()
+        self.store.change_room(storage_key((ctx.server_seed_name, ctx.team, ctx.slot)))
+        self.wakeup.set()
+
+    def mapping_changed(self):
+        if self.ctx.mapping_key and self.ctx.mapping_hash:
+            self.store.invalidate_scope((self.ctx.mapping_key, self.ctx.mapping_hash), "Server assignment changed")
+        self.gate.clear_authorization()
+
+    def transport_status(self, status):
+        self.gate.reset()
+        if self.status != status:
+            logger.info("Telemetry: %s", status)
+        self.status = status
+
+    def observe(self, message):
+        if message["type"] == "hello":
+            self.status = "Connected to Rocksmith; launch/restart an available song after client readiness"
+            logger.info("Telemetry connected: session %s", message["session_id"])
+        decision = self.gate.observe(message)
+        if decision:
+            reason, location, new = decision
+            if new:
+                self.last_decision = (f"Completion stored for AP check {location}" if location is not None
+                                      else f"Completion ignored: {reason}")
+                logger.info(self.last_decision)
+            self.wakeup.set()
+        elif message["type"] == "gap":
+            self.last_decision = "Telemetry journal gap: restart the song for a new eligible attempt"
+            logger.warning(self.last_decision)
+        elif message["type"] == "snapshot":
+            attempt = message["data"].get("attempt", {})
+            if attempt.get("open") is True and positive(attempt.get("id")):
+                claim = self.store.claim(message["session_id"], attempt["id"])
+                if claim and not claim["invalid"] and claim["arrangement"]:
+                    self.status = f"Tracking eligible attempt {attempt['id']}"
+                else:
+                    self.status = "Current attempt is not armed; launch/restart after the client is ready"
+            else:
+                self.status = "Connected to Rocksmith; waiting for a new available song attempt"
+
+    def pending_checks(self):
+        if self.ctx.mapping_key and self.ctx.mapping_hash:
+            return self.store.checks((self.ctx.mapping_key, self.ctx.mapping_hash)) - self.ctx.checked_locations
+        return set()
+
+    async def flush(self):
+        ctx = self.ctx
+        if not ctx.assignment_ready:
+            return
+        pending = self.pending_checks()
+        allowed = {check["location_id"] for check in ctx.slot_data["checks"]
+                   if check["required_song_unlocks"] <= ctx.song_unlocks}
+        sent = await ctx.check_locations(pending & allowed)
+        if sent:
+            logger.info("Sent AP location checks: %s", sorted(sent))
+        goal = ctx.slot_data["goal_location_id"]
+        if (goal in ctx.checked_locations and any(item.item == ITEM_NAME_TO_ID["Encore Clear"] for item in ctx.items_received)
+                and not ctx.finished_game):
+            await ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
+            ctx.finished_game = True
+            logger.info("Rocksmith goal reported to Archipelago.")
+
+    async def reporting_loop(self):
+        while True:
+            self.wakeup.clear()
+            try:
+                await self.flush()
+            except (OSError, sqlite3.Error, ConnectionClosed) as error:
+                logger.error("Gameplay reporting will retry: %s", error)
+            try:
+                await asyncio.wait_for(self.wakeup.wait(), 1)
+            except TimeoutError:
+                pass
+
+    def start(self):
+        self.tasks = [asyncio.create_task(receive_telemetry(self.port, self.store, None, False,
+                                                         self.observe, False, self.transport_status),
+                                          name="Rocksmith telemetry receiver"),
+                      asyncio.create_task(self.reporting_loop(), name="Rocksmith AP check reporting")]
+
+    async def stop(self):
+        for task in self.tasks:
+            task.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+        self.store.close()

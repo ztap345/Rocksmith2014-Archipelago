@@ -81,8 +81,16 @@ def main() -> None:
     client.add_argument("--password", help="Server password (or answer the standard client prompt)")
     client.add_argument("--nogui", action="store_true", help="Use only the command-line interface")
     client.add_argument("--catalog", type=Path, help="Exported catalog JSON; defaults to local-data/catalog.json if present")
+    client.add_argument("--telemetry-port", type=int, default=53513, help="RSMods loopback TCP port (default 53513)")
+    client.add_argument("--gameplay-store", type=Path, default=ROOT / "logs" / "rocksmith-gameplay.sqlite3",
+                        help="Durable observed-attempt and accepted-check ledger")
+    client.add_argument("--no-telemetry", action="store_true", help="Connection/assignment-only client; disable gameplay reporting")
     server = commands.add_parser("server", help="Run AP's local server; remaining arguments go to MultiServer")
     server.add_argument("server_args", nargs=argparse.REMAINDER)
+    fixture = commands.add_parser("gameplay-fixture", help="Prepare an ignored one-arrangement gameplay test")
+    fixture.add_argument("--catalog", type=Path, required=True)
+    fixture.add_argument("--arrangement-id", required=True)
+    fixture.add_argument("--output", type=Path, default=ROOT / "build" / "gameplay-test")
     build = commands.add_parser("build")
     build.add_argument("--output", type=Path, default=ROOT / "dist" / "rocksmith.apworld")
     generate = commands.add_parser("generate")
@@ -90,6 +98,8 @@ def main() -> None:
     generate.add_argument("--output", type=Path, default=ROOT / "build" / "generation")
     generate.add_argument("--seed", type=int, default=12345)
     args = parser.parse_args()
+    if args.command == "client" and not 1 <= args.telemetry_port <= 65535:
+        parser.error("--telemetry-port must be between 1 and 65535.")
     if args.command == "setup":
         if args.archipelago or args.apworld:
             parser.error("Setup prepares the managed environment; omit --archipelago and --apworld.")
@@ -112,6 +122,19 @@ def main() -> None:
         if args.output.name != "rocksmith.apworld":
             parser.error("The output filename must be rocksmith.apworld.")
         build_archive(args.output.resolve())
+    elif args.command == "gameplay-fixture":
+        from RocksmithCatalog import Catalog
+        resolution = Catalog.load(args.catalog).resolve(args.arrangement_id)
+        if resolution.status != "resolved":
+            parser.error(f"Test arrangement is not uniquely playable: {resolution.status}")
+        output = args.output.resolve()
+        players = output / "Players"
+        players.mkdir(parents=True, exist_ok=True)
+        (players / "RocksmithGameplayTest.yaml").write_text(
+            "name: RocksmithTest\ngame: Rocksmith 2014\nRocksmith 2014:\n  song_check_count: 1\n", encoding="utf-8")
+        (output / "catalog.json").write_text(json.dumps({"schema_version": 1, "complete": True,
+            "arrangements": [resolution.matches[0].to_dict()]}, indent=2) + "\n", encoding="utf-8")
+        print(f"Prepared one-check test for {resolution.matches[0].artist} — {resolution.matches[0].title}; {output}")
     elif args.command == "client":
         from RocksmithClient import launch
         launch(args)

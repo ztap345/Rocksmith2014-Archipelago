@@ -111,6 +111,7 @@ class RocksmithContext(CommonContext):
         self.mapping_error = None
         self.mapping_confirmed = False
         self.mapping_status = "Not connected"
+        self.gameplay = None
 
     async def server_auth(self, password_requested=False):
         if password_requested and not self.password:
@@ -152,6 +153,10 @@ class RocksmithContext(CommonContext):
         self.connection_phase = "Connecting"
 
     def reset_server_state(self):
+        if self.gameplay:
+            self.gameplay.gate.clear_authorization()
+        # Re-evaluate goal against validated mapping, checked locations and item history after reconnect.
+        self.finished_game = False
         self._reset_assignment()
         super().reset_server_state()
         self.slot_data = None
@@ -180,6 +185,8 @@ class RocksmithContext(CommonContext):
                 self.slot_error = str(error)
                 logger.error("Rocksmith slot data rejected: %s", error)
             self._start_assignment()
+            if self.gameplay:
+                self.gameplay.ap_connected()
             if self.server:
                 # AP omits ReceivedItems for an empty history. This read-only round trip
                 # follows the initial history packets, so an empty slot can become ready too.
@@ -198,11 +205,15 @@ class RocksmithContext(CommonContext):
                     and args.get("rocksmith_request") == self._mapping_reply_token):
                 self._deliver_mapping_reply(args["value"])
             if self.mapping is not None and args["value"] != self.mapping:
+                if self.gameplay:
+                    self.gameplay.mapping_changed()
                 self.mapping_confirmed = False
                 self.mapping_error = "The server assignment changed unexpectedly. Inspect the room save before continuing."
                 logger.error(self.mapping_error)
             elif self.mapping is None and self._assignment_task is None and args["value"] is not None:
                 self._start_assignment()
+        if self.gameplay:
+            self.gameplay.wakeup.set()
 
     def _reset_assignment(self):
         self._assignment_generation += 1
@@ -284,6 +295,8 @@ class RocksmithContext(CommonContext):
             self.mapping_hash = digest(accepted)
             self.mapping_confirmed = True
             self.mapping_status = "Restored from server" if restored else "Confirmed by server"
+            if self.gameplay:
+                self.gameplay.wakeup.set()
             logger.info("Arrangement assignment %s: %s (%d checks). Open Songs or use /songs.",
                         self.mapping_status.lower(), self.mapping_hash, len(accepted["assignments"]))
         except (AssignmentError, TimeoutError) as error:
@@ -334,6 +347,7 @@ class RocksmithContext(CommonContext):
         if self.mapping is None:
             return self.mapping_status
         issues = local_issues(self.mapping, self.catalog)
+        pending = self.gameplay.pending_checks() if self.gameplay else set()
         lines = [f"Assignment: {self.mapping_hash}", self.mapping_status]
         if not self.catalog:
             lines.append("Load a complete local catalog to verify availability. The stored mapping is unchanged.")
@@ -345,6 +359,8 @@ class RocksmithContext(CommonContext):
                 state = "Syncing items"
             elif location in self.checked_locations:
                 state = "Completed"
+            elif location in pending:
+                state = "Pending AP confirmation"
             elif location in issues:
                 state = issues[location]
             elif check["required_song_unlocks"] > self.song_unlocks:
@@ -384,7 +400,8 @@ class RocksmithContext(CommonContext):
                 f"Slot data: schema 1 | {items}\n"
                 f"Assignment: {assignment}"
                 + (f" | {self.mapping_hash[:12]}" if self.mapping_hash else "")
-                + "\nGameplay check reporting is not connected yet.")
+                + "\n" + (f"Telemetry: {self.gameplay.status}" if self.gameplay else "Telemetry is not started")
+                + (" | Goal reported" if self.finished_game else ""))
 
     def make_gui(self):
         from RocksmithClientUI import RocksmithManager
@@ -394,6 +411,7 @@ class RocksmithContext(CommonContext):
 async def run_client(args):
     ctx = RocksmithContext(password=args.password)
     ctx.username = args.slot
+    gameplay = None
     try:
         catalog_path = args.catalog
         if catalog_path is None:
@@ -401,6 +419,10 @@ async def run_client(args):
             catalog_path = default if default.is_file() else None
         if catalog_path:
             await ctx.load_catalog(catalog_path)
+        if not args.no_telemetry:
+            from RocksmithGameplay import GameplayRuntime
+            gameplay = ctx.gameplay = GameplayRuntime(ctx, args.gameplay_store, args.telemetry_port)
+            gameplay.start()
         # Do not put credentials in the initial address passed to CommonClient.server_loop.
         if args.connect:
             await ctx.connect(args.connect)
@@ -410,7 +432,12 @@ async def run_client(args):
         ctx.run_cli()
         await ctx.exit_event.wait()
     finally:
-        await ctx.shutdown()
+        try:
+            await ctx.shutdown()
+        finally:
+            if gameplay:
+                await gameplay.stop()
+                ctx.gameplay = None
 
 
 def launch(args):

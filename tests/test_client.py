@@ -118,9 +118,14 @@ class APServerTestBase(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         cls.directory = TemporaryDirectory()
         try:
+            players = ROOT / "examples"
+            if getattr(cls, "player_yaml", None):
+                players = Path(cls.directory.name) / "Players"
+                players.mkdir()
+                (players / "Rocksmith.yaml").write_text(cls.player_yaml, encoding="utf-8")
             result = subprocess.run([
                 sys.executable, str(ROOT / "tools" / "dev.py"), "--archipelago",
-                str(Path(CommonClient.__file__).parent), "generate", "--players", str(ROOT / "examples"),
+                str(Path(CommonClient.__file__).parent), "generate", "--players", str(players),
                 "--output", cls.directory.name,
             ], capture_output=True, text=True, timeout=60)
             if result.returncode:

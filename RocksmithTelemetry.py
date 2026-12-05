@@ -143,7 +143,8 @@ def resolved_data(data: dict[str, Any], catalog: Catalog | None) -> dict[str, An
 
 
 async def connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, store: EventStore,
-                     catalog: Catalog | None = None, verbose: bool = False) -> None:
+                     catalog: Catalog | None = None, verbose: bool = False, observer=None,
+                     diagnostic: bool = True) -> None:
     session = Session(store)
     writer.write(json.dumps({"type": "hello", "protocol": PROTOCOL, "client": "rocksmith-diagnostic"}).encode() + b"\n")
     await asyncio.wait_for(writer.drain(), timeout=5)
@@ -158,9 +159,15 @@ async def connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
             return
         message = decode_line(line)
         acknowledgment, inserted = session.consume(message)
+        if observer:
+            # Gameplay decisions/outbox must be durable before acknowledging a result.
+            # Call on replay too: a crash may have committed the raw receipt before the decision.
+            observer(message)
         if acknowledgment:
             writer.write(json.dumps(acknowledgment).encode() + b"\n")
             await asyncio.wait_for(writer.drain(), timeout=5)
+        if not diagnostic:
+            continue
         kind = message["type"]
         if kind == "hello":
             print(f"[ipc] connected session={session.session_id} acknowledged={message['acknowledged_through']}", flush=True)
@@ -189,22 +196,29 @@ async def connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
                 last_display, last_state = now, state
 
 
-async def run(port: int, store: EventStore, catalog: Catalog | None, verbose: bool) -> None:
+async def run(port: int, store: EventStore, catalog: Catalog | None, verbose: bool,
+              observer=None, diagnostic: bool = True, status=None) -> None:
     last_error = None
     while True:
         writer = None
         try:
             reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port, limit=MAX_LINE), timeout=5)
             last_error = None
-            await connection(reader, writer, store, catalog, verbose)
-            print("[ipc] disconnected; waiting to reconnect", flush=True)
+            await connection(reader, writer, store, catalog, verbose, observer, diagnostic)
+            if diagnostic:
+                print("[ipc] disconnected; waiting to reconnect", flush=True)
         except (OSError, TimeoutError, ProtocolError, sqlite3.Error) as error:
             text = str(error)
             if text != last_error:
-                print(f"[ipc] {text}; retrying 127.0.0.1:{port}", flush=True)
+                if diagnostic:
+                    print(f"[ipc] {text}; retrying 127.0.0.1:{port}", flush=True)
+                if status:
+                    status(f"Waiting for Rocksmith on 127.0.0.1:{port}: {text}")
             last_error = text
         finally:
             if writer:
+                if status:
+                    status("Disconnected from Rocksmith; waiting to reconnect")
                 writer.close()
                 try:
                     await asyncio.wait_for(writer.wait_closed(), timeout=1)

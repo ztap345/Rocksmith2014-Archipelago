@@ -14,9 +14,10 @@ class RocksmithManager(GameManager):
 
     def build(self):
         root = super().build()
-        self.connection_status = Label(text=self.ctx.status_text(), size_hint_y=None, height=dp(106),
+        self.connection_status = Label(text=self.ctx.status_text(), size_hint_y=None, height=dp(116),
                                        halign="left", valign="middle", padding=(dp(8), dp(4)))
-        self.connection_status.bind(size=lambda widget, size: setattr(widget, "text_size", size))
+        self.connection_status.bind(width=lambda widget, width: setattr(widget, "text_size", (width, None)))
+        self.connection_status.bind(texture_size=lambda widget, size: setattr(widget, "height", max(dp(64), size[1])))
         self.grid.add_widget(self.connection_status, index=len(self.grid.children) - 1)
         scroll = ScrollView()
         self.songs_label = Label(text=self.ctx.songs_text(), size_hint_y=None, halign="left", valign="top",
