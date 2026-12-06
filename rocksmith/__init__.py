@@ -43,7 +43,10 @@ class RocksmithWorld(World):
     def fill_slot_data(self) -> dict:
         count = self.options.song_check_count.value
         return {
-            "schema_version": 1,
+            "schema_version": 3,
+            "tuning_filter": self.options.tuning_filter.current_key,
+            "allowed_paths": sorted(self.options.allowed_paths.value),
+            "allowed_variants": sorted(self.options.allowed_variants.value),
             "assignment_seed": self.assignment_seed,
             "excluded_song_keys": sorted(self.options.excluded_song_keys.value),
             "excluded_arrangement_ids": sorted(self.options.excluded_arrangement_ids.value),

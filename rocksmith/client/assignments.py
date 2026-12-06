@@ -7,7 +7,8 @@ from copy import deepcopy
 import hashlib
 import json
 
-from .catalog import Catalog, normalize_id
+from .catalog import Catalog, CatalogError, TUNING_FILTERS, normalize_id, parse_tuning, tuning_allowed, tuning_family
+from ..policies import VARIANTS, arrangement_filters
 
 SCHEMA = 1
 ALGORITHM = "sha256-v1"
@@ -40,13 +41,31 @@ def identity_record(identity: tuple) -> dict:
     return dict(zip(("seed_name", "team", "slot"), identity))
 
 
+def _tuning_policy(slot_data):
+    policy = slot_data.get("tuning_filter", "all" if slot_data["schema_version"] == 1 else None)
+    if (not isinstance(policy, str) or policy not in TUNING_FILTERS
+            or (slot_data["schema_version"] == 1 and policy != "all")):
+        raise AssignmentError("Invalid tuning filter or incompatible slot-data schema.")
+    return policy
+
+
+def _arrangement_policy(slot_data):
+    try:
+        return arrangement_filters(slot_data)
+    except ValueError as error:
+        raise AssignmentError(str(error)) from error
+
+
 def build_mapping(catalog: Catalog, slot_data: dict, identity: tuple) -> dict:
     if not catalog.complete:
         raise AssignmentError("The catalog is incomplete. Fix the scan errors before assigning arrangements.")
     excluded_songs = set(slot_data["excluded_song_keys"])
     excluded_ids = {value.upper() for value in slot_data["excluded_arrangement_ids"]}
+    policy = _tuning_policy(slot_data)
+    paths, variants = _arrangement_policy(slot_data)
     eligible = []
     ambiguous = []
+    unknown_tunings = 0
     for key in sorted({record.persistent_id for record in catalog.records}):
         if key in excluded_ids:
             continue
@@ -56,13 +75,22 @@ def build_mapping(catalog: Catalog, slot_data: dict, identity: tuple) -> dict:
         if result.status == "ambiguous":
             ambiguous.append(key)
         elif result.status == "resolved":
-            eligible.append(result.matches[0])
+            record = result.matches[0]
+            if record.route.casefold() not in paths or record.variant not in variants:
+                continue
+            unknown_tunings += record.tuning_family == "unknown"
+            if tuning_allowed(record.tuning_family, policy):
+                eligible.append(record)
     if ambiguous:
         raise AssignmentError(f"Catalog contains {len(ambiguous)} ambiguous IDs. Fix or exclude them: "
                               + ", ".join(ambiguous[:5]))
     count = len(slot_data["checks"])
     if len(eligible) < count:
-        raise AssignmentError(f"Need {count} eligible arrangements; found {len(eligible)} after exclusions. "
+        rescan = (f" {unknown_tunings} arrangements have unknown tuning; rescan older catalogs."
+                  if policy != "all" and unknown_tunings else "")
+        raise AssignmentError(f"Need {count} eligible arrangements; found {len(eligible)} after exclusions "
+                              f"and tuning filter '{policy}', paths {', '.join(sorted(paths))}, "
+                              f"variants {', '.join(sorted(variants))}.{rescan} "
                               "No partial assignment was saved.")
     # Hash ranking is stable across input ordering and Python RNG implementations.
     eligible.sort(key=lambda record: (digest([ALGORITHM, slot_data["assignment_seed"], record.persistent_id]),
@@ -70,10 +98,13 @@ def build_mapping(catalog: Catalog, slot_data: dict, identity: tuple) -> dict:
     result = {
         "schema_version": SCHEMA, "algorithm": ALGORITHM,
         "identity": identity_record(identity), "slot_data_sha256": digest(slot_data),
+        **({"allowed_variants": sorted(variants)} if slot_data["schema_version"] >= 3 else {}),
         "assignments": [
             {"location_id": check["location_id"], "persistent_id": record.persistent_id,
              "song_key": record.song_key, "artist": record.artist, "title": record.title,
-             "route": record.route, "variant": record.variant}
+             "route": record.route, "variant": record.variant,
+             **({"tuning": list(record.tuning) if policy != "all" and record.tuning is not None else None}
+                if slot_data["schema_version"] >= 2 else {})}
             for check, record in zip(slot_data["checks"], eligible[:count])
         ],
     }
@@ -96,6 +127,10 @@ def validate_mapping(value: object, slot_data: dict, identity: tuple) -> dict:
         raise AssignmentError("Stored mapping does not cover every generated check.")
     seen = set()
     excluded_ids = {item.upper() for item in slot_data["excluded_arrangement_ids"]}
+    policy = _tuning_policy(slot_data)
+    paths, variants = _arrangement_policy(slot_data)
+    if slot_data["schema_version"] >= 3 and value.get("allowed_variants") != sorted(variants):
+        raise AssignmentError("Stored mapping does not match the room's variant policy.")
     for row, check in zip(assignments, slot_data["checks"]):
         if (not isinstance(row, dict) or type(row.get("location_id")) is not int
                 or row["location_id"] != check["location_id"]):
@@ -110,6 +145,17 @@ def validate_mapping(value: object, slot_data: dict, identity: tuple) -> dict:
                 or row.get("route") not in {"Lead", "Rhythm", "Bass"}
                 or row.get("variant") not in {"primary", "alternate", "bonus", "unknown"}):
             raise AssignmentError("Stored mapping contains excluded or invalid song/arrangement metadata.")
+        if row["route"].casefold() not in paths or row["variant"] not in variants:
+            raise AssignmentError("Stored mapping violates the room's path or variant filters.")
+        if slot_data["schema_version"] >= 2:
+            if "tuning" not in row:
+                raise AssignmentError("Stored mapping is missing tuning metadata.")
+            try:
+                tuning = parse_tuning(row["tuning"])
+            except CatalogError as error:
+                raise AssignmentError(f"Stored mapping contains invalid tuning: {error}") from error
+            if not tuning_allowed(tuning_family(tuning, row["route"]), policy):
+                raise AssignmentError("Stored mapping violates the room's tuning filter.")
     try:
         digest(value)
     except (ValueError, TypeError) as error:
@@ -129,6 +175,10 @@ def local_issues(mapping: dict, catalog: Catalog | None) -> dict[int, str]:
                 reason = f"Catalog: {result.status}"
             elif result.matches[0].song_key != row["song_key"] or result.matches[0].route != row["route"]:
                 reason = "Arrangement identity changed in local catalog"
+            elif row.get("tuning") is not None and result.matches[0].tuning != tuple(row["tuning"]):
+                reason = "Arrangement tuning changed or is missing; rescan the local catalog"
+            elif result.matches[0].variant not in mapping.get("allowed_variants", VARIANTS):
+                reason = "Arrangement variant changed or is unknown in the local catalog"
             else:
                 continue
         issues[row["location_id"]] = reason

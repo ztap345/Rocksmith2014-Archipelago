@@ -211,3 +211,99 @@ class AssignmentServerTests(APServerTestBase):
         self.assertEqual(self.client.song_unlocks, 1)
         self.assertEqual(self.host.stored_data[self.client.mapping_key], self.client.mapping)
         self.assertEqual(digest(self.host.stored_data[self.client.mapping_key]), fingerprint)
+
+    async def test_tuning_filter_persists_across_reconnect_and_changed_catalog_blocks_without_reroll(self):
+        data = self.host.slot_data[1]
+        data['schema_version'] = 2
+        data['tuning_filter'] = 'standard_only'
+        records = [row.to_dict() for row in make_catalog().records]
+        for index, row in enumerate(records):
+            row['tuning'] = [0]*6 if index < 10 else [-2,0,0,0,0,0]
+        self.client.catalog = Catalog.from_dict({'schema_version':1,'complete':True,'arrangements':records})
+        await self.assigned()
+        original = self.client.mapping
+        fingerprint = digest(original)
+        self.assertTrue(all(row['tuning']==[0]*6 for row in original['assignments']))
+        await self.client.disconnect()
+        await wait_until(lambda: not self.host.clients[0][1])
+        await self.assigned()
+        self.assertEqual(digest(self.client.mapping),fingerprint)
+        assigned_id = original['assignments'][0]['persistent_id']
+        for row in records:
+            if row['persistent_id'] == assigned_id:
+                row['tuning'] = [-2,0,0,0,0,0]
+        await self.reload_catalog(Catalog.from_dict({'schema_version':1,'complete':True,'arrangements':records}))
+        self.assertFalse(self.client.assignment_ready)
+        self.assertEqual(self.host.stored_data[self.client.mapping_key], original)
+        self.assertEqual(digest(self.client.mapping),fingerprint)
+
+    async def test_old_catalog_cannot_write_restricted_room_mapping(self):
+        self.host.slot_data[1]['tuning_filter'] = 'standard_only'
+        await self.join()
+        await wait_until(lambda: self.client.mapping_error is not None)
+        self.assertIn('rescan',self.client.mapping_error)
+        self.assertNotIn(self.client.mapping_key,self.host.stored_data)
+
+    async def test_legacy_room_rejoins_without_slot_data_or_mapping_migration(self):
+        data = self.host.slot_data[1]
+        data['schema_version'] = 1
+        data.pop('tuning_filter',None)
+        data.pop('allowed_paths',None)
+        data.pop('allowed_variants',None)
+        await self.assigned()
+        original = self.client.mapping
+        self.assertTrue(all('tuning' not in row for row in original['assignments']))
+        self.assertNotIn('tuning_filter',self.client.slot_data)
+        await self.client.disconnect()
+        await wait_until(lambda: not self.host.clients[0][1])
+        await self.assigned()
+        self.assertEqual(self.client.mapping,original)
+
+    async def test_primary_lead_filter_restores_and_changed_variant_does_not_reroll(self):
+        data = self.host.slot_data[1]
+        data['allowed_paths'] = ['lead']
+        data['allowed_variants'] = ['primary']
+        records = [row.to_dict() for row in make_catalog(30).records]
+        for index,row in enumerate(records):
+            if index>=10 and index<20:
+                row.update(route_mask=2,path_lead=0,path_rhythm=1)
+            elif index>=20:
+                row['represent']=0
+        self.client.catalog = Catalog.from_dict({'schema_version':1,'complete':True,'arrangements':records})
+        await self.assigned()
+        original = self.client.mapping
+        self.assertTrue(all(row['route']=='Lead' and row['variant']=='primary' for row in original['assignments']))
+        await self.client.disconnect()
+        await wait_until(lambda: not self.host.clients[0][1])
+        await self.assigned()
+        self.assertEqual(self.client.mapping,original)
+        selected=original['assignments'][0]['persistent_id']
+        for row in records:
+            if row['persistent_id']==selected: row['represent']=0
+        await self.reload_catalog(Catalog.from_dict({'schema_version':1,'complete':True,'arrangements':records}))
+        self.assertFalse(self.client.assignment_ready)
+        self.assertEqual(self.host.stored_data[self.client.mapping_key],original)
+
+    async def test_insufficient_primary_lead_pool_does_not_save_partial_mapping(self):
+        self.host.slot_data[1]['allowed_paths']=['lead']
+        self.host.slot_data[1]['allowed_variants']=['primary']
+        records=[row.to_dict() for row in make_catalog().records]
+        for row in records[2:]: row['represent']=0
+        self.client.catalog=Catalog.from_dict({'schema_version':1,'complete':True,'arrangements':records})
+        await self.join()
+        await wait_until(lambda:self.client.mapping_error is not None)
+        self.assertIn('Need 10',self.client.mapping_error)
+        self.assertNotIn(self.client.mapping_key,self.host.stored_data)
+
+    async def test_existing_schema_two_room_reconnects_without_new_filter_defaults(self):
+        self.host.slot_data[1]['schema_version']=2
+        self.host.slot_data[1].pop('allowed_paths')
+        self.host.slot_data[1].pop('allowed_variants')
+        await self.assigned()
+        original=self.client.mapping
+        self.assertNotIn('allowed_variants',original)
+        self.assertNotIn('allowed_paths',self.client.slot_data)
+        await self.client.disconnect()
+        await wait_until(lambda:not self.host.clients[0][1])
+        await self.assigned()
+        self.assertEqual(self.client.mapping,original)

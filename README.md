@@ -145,7 +145,7 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.1.1** now contains both the generation world and
+`dist/rocksmith.apworld` version **0.3.0** now contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1008,3 +1008,145 @@ First-join assignment/persistence and networked gameplay reporting are integrate
 The RSMods DLL remains a separate native project providing read-only gameplay telemetry
 over localhost TCP. End-to-end check/item/goal reporting has runtime evidence on the tested
 South Park Theme Lead configuration; other songs/builds and public hosting need validation.
+## Remote-hosting smoke test — passed December 6, 2026
+
+**Runtime-verified manually (tester confirmation):** the developer followed the full
+remote-hosting sequence exactly and confirmed assignment restoration, completion,
+reward delivery, goal reporting and reconnect recovery. Rocksmith and the client were
+closed afterward. This validates the tested one-check hosted room; broader remote
+multiworld/fresh-machine compatibility remains separate. The sequence below is retained
+for repeating the test with a fresh room and ledger.
+
+Prepared a fresh one-check room using the validated bundled-scanner APWorld and the
+isolated stock Archipelago 0.6.8 generator. Seed 12354, seed name 23351388244309342852,
+slot **RocksmithRemote** (no password). Catalog fixture contains only South Park Theme /
+Primus / primary Lead, PersistentID `86B6B5773BD33AB14A73C584C1A320CA`, duration 38.127 s.
+The one check grants Encore Clear and goal; Song Unlock count stays zero.
+
+Ignored artifacts are under `build/remote-hosting/2026-12-06/`: `catalog.json`, `Players/`,
+`output/AP_23351388244309342852.zip`, `generation.txt`, `validation.json`, and the complete
+`TEST_SEQUENCE.md`. ZIP CRC, slot/check/reward data, catalog identity and unused dedicated
+ledger path were verified. No server was started, room uploaded or check awarded.
+
+Upload the generated ZIP to https://archipelago.gg/uploads and choose Create Room.
+Use the host/port shown on that room page, slot RocksmithRemote, and no password. Launch
+from this repository in Git Bash with the fixed catalog and a fresh dedicated ledger:
+
+```bash
+"C:/ProgramData/Archipelago/ArchipelagoLauncher.exe" "Rocksmith 2014 Client" -- \
+  --catalog "$PWD/build/remote-hosting/2026-12-06/catalog.json" \
+  --gameplay-store "$PWD/build/remote-hosting/2026-12-06/gameplay.sqlite3"
+```
+
+Verify the one Available assignment, restart/rejoin before play and confirm its mapping
+persists. With native telemetry enabled, complete the Lead chart normally without RR or
+Restart; wait for 1/1 checks, one Encore Clear and goal. Close game/client, restart the
+client with the same command, and rejoin the same website room to verify unchanged
+assignment/check/item/goal state. Keep the room URL and logs; do not create a second room
+or use release/collect commands during the test. No local server, native rebuild/deploy,
+new APWorld install or full-library rescan is required. The manual test passed as
+reported above; existing automatic/local/manual gates were not unnecessarily repeated.
+## Tuning eligibility filters
+
+Set `tuning_filter` in the Rocksmith YAML before generating a new room:
+
+```yaml
+Rocksmith 2014:
+  song_check_count: 10
+  tuning_filter: standard_only
+```
+
+| Value | Eligible arrangements |
+| --- | --- |
+| `all` (default) | Existing behavior; other/unknown tunings remain eligible. |
+| `standard_only` | Standard tuning family, including uniformly shifted E/Eb/D/etc. |
+| `standard_and_drop_only` | Standard family plus the corresponding drop family. |
+
+Classification uses per-string semitone offsets from the manifest, not a song title,
+localized tuning label or tuning-pedal setting. Standard has identical offsets on all
+active strings. Drop lowers the lowest string two more semitones than the others.
+Guitar uses six strings; bass uses its four active strings and ignores the two unused
+manifest slots. Double-drop, open and other interval patterns are excluded by both
+restrictive modes. Pitch calibration (`CentOffset`) is retained but does not affect
+these interval-family filters. Five/six-string bass-specific semantics are not inferred.
+Missing active-string offsets are unknown and excluded by restrictive modes.
+
+Scans retain all arrangements and raw tuning/cent metadata. Restrictive filtering occurs
+before immutable first-join assignment, alongside existing song/arrangement exclusions.
+Insufficient eligible arrangements fail clearly without saving a partial mapping; unknown
+metadata prompts rescanning existing catalogs. All works with existing catalogs without
+requiring tuning metadata. A restrictive mapping pins the selected offsets: if the local
+catalog changes them or loses them, affected checks are blocked without replacement.
+Changing the YAML requires a newly generated room; rescan/reconnect does not reroll one.
+
+Newly generated rooms use slot-data schema 2 and APWorld/client 0.2.0, so older clients
+reject the new schema rather than silently ignoring a tuning policy. This client also
+accepts existing schema-1 rooms without changing their slot-data digest or stored mapping.
+Catalog schema remains 1 with optional validated `tuning` and `cent_offset` fields.
+The status display shows the generated room's tuning policy. No RSMods change is needed.
+
+Automatic validation: all 166 tests passed, including native Release bridge tests,
+actual server assignment/reconnect/non-reroll checks, existing-room compatibility,
+standard/drop/open/unknown and bass fixtures, and a real encrypted scanner fixture.
+Stock frozen AP 0.6.8 scanned the full library with external networking blocked: 7,677
+records and all pre-existing arrangement fields preserved. Of 5,869 playable records,
+4,842 classified Standard, 931 Drop and 96 Other; no playable unknowns in this library.
+These are source-defined classifications of metadata, not a manual audit of every CDLC.
+
+Manual test artifacts are under `build/tuning-filter/manual/` (ignored): catalog, three
+YAMLs, generated ZIP `AP_62036810460167487684.zip`, expected mappings and TEST_SEQUENCE.md.
+The one room has slots AllTunings (all three fixture songs), StandardAndDrop (South Park
+Theme/Everlong), and StandardOnly (South Park Theme). All are primary Lead. Install the
+new APWorld, refresh the normal catalog once, then use the fixture to verify each slot's
+assignment. Only the StandardOnly slot needs a short real completion/reconnect test.
+No Everlong/Amnesia playthrough is required. Manual validation is pending.
+## Path and variant eligibility filters
+
+To force primary Lead for a friends' test, put these settings in **each player's**
+Rocksmith YAML before generating a new room:
+
+```yaml
+name: YourUniqueName
+game: Rocksmith 2014
+Rocksmith 2014:
+  song_check_count: 10
+  tuning_filter: standard_and_drop_only
+  allowed_paths: [lead]
+  allowed_variants: [primary]
+```
+
+| Setting | Allowed values | Default |
+| --- | --- | --- |
+| `allowed_paths` | Any nonempty subset of `lead`, `rhythm`, `bass` | All three |
+| `allowed_variants` | Any nonempty subset of `primary`, `alternate`, `bonus`, `unknown` | All four |
+
+YAML selections are case-insensitive and normalized to lowercase. `unknown` preserves
+existing eligibility when manifests cannot identify a variant; omit it to require known
+variants. Primary-only never guesses that unknown is primary. Paths use validated manifest
+route flags, so a Combo arrangement can still be Lead/Rhythm. No extra instrument switch
+is needed: `[lead, rhythm]` allows guitar paths and `[bass]` restricts to Bass.
+
+These settings intersect with tuning and explicit exclusions before first-join assignment.
+Defaults preserve the previous pool and ranking. Invalid/empty lists or insufficient eligible
+arrangements fail clearly without saving partial mappings. Stored mappings validate path,
+variant and tuning policies; later local route/variant changes that violate the saved policy
+block affected checks without replacement. This does not add one-per-song or every-arrangement
+requirements: those remain future work.
+
+New rooms use slot-data schema 3 and client/APWorld 0.3.0, preventing older clients from
+ignoring these restrictions. Existing schema-1/2 rooms still reconnect with their original
+hashes/mappings and unrestricted path/variant defaults. Catalog fields and native TCP remain
+unchanged; no scan is required specifically for path/variant filtering. Restrictive tuning
+still needs the tuning metadata collected by the new scanner.
+
+All 176 tests passed, including 315 nonempty path/variant/tuning combinations, server-side
+assignment/reconnect/no-reroll checks, existing-room compatibility and the Release native
+bridge harness. Stock AP 0.6.8 generated a verified schema-3 fixture; the full local library
+has 1,871 playable primary Lead arrangements in the Standard/Drop families (metadata-based).
+
+Manual artifacts are under ignored `build/arrangement-filters/manual/`: catalog, three
+YAMLs, generated ZIP `AP_03772835598268416006.zip`, expected mappings and TEST_SEQUENCE.md.
+LeadAny selects three Lead variants; BassOnly selects one Bass; LeadPrimary selects only
+South Park Theme primary Lead. Only LeadPrimary needs the short playthrough/reconnect
+check. Install the new APWorld first; no RSMods rebuild/deployment is needed. Manual
+validation is pending, and the previous tuning-only fixture remains usable with this client.

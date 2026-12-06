@@ -43,7 +43,8 @@ class SlotDataTests(unittest.TestCase):
 
     def test_invalid_schema_and_check_definitions_fail_closed(self):
         original = slot_data()
-        for field, value in (("schema_version", True), ("schema_version", 2), ("assignment_seed", "bad"),
+        for field, value in (("schema_version", True), ("schema_version", 4), ("assignment_seed", "bad"),
+                             ("tuning_filter", "drop_only"), ("tuning_filter", True),
                              ("checks", []), ("rr_invalidates_attempt", False), ("goal_location_id", 123),
                              ("excluded_song_keys", [1]), ("excluded_arrangement_ids", ["bad"])):
             with self.subTest(field=field), self.assertRaises(ValueError):

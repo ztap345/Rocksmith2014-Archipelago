@@ -75,7 +75,7 @@ from Crypto.Cipher import AES
 root=pathlib.Path(sys.argv[2])
 identity='A'*32
 names=['manifests/test/lead.json','audio/windows/unused.wem','toolkit.version']
-record={'SongKey':'fixture','PersistentID':identity,'SongName':'Fixture','ArtistName':'Tester','ArrangementType':0,'SongLength':38.127,'ArrangementProperties':{'pathLead':1,'routeMask':1}}
+record={'SongKey':'fixture','PersistentID':identity,'SongName':'Fixture','ArtistName':'Tester','ArrangementType':0,'SongLength':38.127,'Tuning':{f'string{i}':-1 for i in range(6)},'CentOffset':84.0,'ArrangementProperties':{'pathLead':1,'routeMask':1}}
 toolkit=b'\xff' if len(sys.argv)>3 else b'Package Author: Tester\r\n'
 contents=['\n'.join(names).encode(),json.dumps({'Entries':{identity:{'Attributes':record}}}).encode(),b'unused audio',toolkit]
 compressed=[zlib.compress(x) for x in contents]
@@ -103,6 +103,8 @@ header=struct.pack('>4s4s4sIIIII',b'PSAR',b'\x00\x01\x00\x04',b'zlib',header_siz
             self.assertTrue(result['complete'])
             self.assertEqual(len(result['arrangements']), 1)
             self.assertEqual(result['arrangements'][0]['song_length_s'], 38.127)
+            self.assertEqual(result['arrangements'][0]['tuning'], [-1]*6)
+            self.assertEqual(result['arrangements'][0]['cent_offset'], 84.0)
             self.assertEqual(result['source']['archives'][0]['package_author'], ' Tester')
             self.assertIn('Offline validation: worker socket access blocked', progress)
             subprocess.run([sys.executable, '-S', '-c', script, str(self.bundle), str(game), 'bad-toolkit'],

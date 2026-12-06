@@ -24,6 +24,7 @@ from typing import Any
 SCHEMA_VERSION = 1
 MAX_CATALOG_BYTES = 64 * 1024 * 1024
 ID_PATTERN = re.compile(r"[0-9A-Fa-f]{32}\Z")
+TUNING_FILTERS = {"all", "standard_only", "standard_and_drop_only"}
 
 
 class CatalogError(ValueError):
@@ -54,6 +55,34 @@ def _integer(row: dict[str, Any], name: str, choices: set[int] | None = None) ->
     return value
 
 
+def parse_tuning(value):
+    """Six offsets relative to Rocksmith's standard string pitches; absent stays unknown."""
+    if value is None:
+        return None
+    if (not isinstance(value, (list, tuple)) or len(value) != 6
+            or any(item is not None and type(item) is not int for item in value)):
+        raise CatalogError("tuning must contain six integer/null string offsets or be null")
+    return tuple(value)
+
+
+def tuning_family(tuning, route):
+    if tuning is None or route not in {"Lead", "Rhythm", "Bass"}:
+        return "unknown"
+    active = tuning[:4] if route == "Bass" else tuning
+    if any(value is None for value in active):
+        return "unknown"
+    if len(set(active)) == 1:
+        return "standard"
+    if len(set(active[1:])) == 1 and active[0] == active[1] - 2:
+        return "drop"
+    return "other"
+
+
+def tuning_allowed(family, policy):
+    return (policy == "all" or family == "standard"
+            or (policy == "standard_and_drop_only" and family == "drop"))
+
+
 @dataclass(frozen=True)
 class Arrangement:
     persistent_id: str
@@ -74,6 +103,8 @@ class Arrangement:
     song_partition: int | None
     arrangement_sort: int | None
     song_length_s: float | None
+    tuning: tuple[int | None, ...] | None = None
+    cent_offset: float | None = None
 
     @classmethod
     def from_dict(cls, row: object) -> Arrangement:
@@ -95,6 +126,16 @@ class Arrangement:
                 raise CatalogError("song_length_s is too large") from error
             if not math.isfinite(duration) or duration < 0:
                 raise CatalogError("song_length_s must be finite and nonnegative or null")
+        cent_offset = row.get("cent_offset")
+        if cent_offset is not None:
+            if type(cent_offset) not in (int, float):
+                raise CatalogError("cent_offset must be finite or null")
+            try:
+                cent_offset = float(cent_offset)
+            except OverflowError as error:
+                raise CatalogError("cent_offset is too large") from error
+            if not math.isfinite(cent_offset):
+                raise CatalogError("cent_offset must be finite or null")
         return cls(
             persistent_id=persistent_id,
             archive=_text(row, "archive", required=True),
@@ -106,6 +147,8 @@ class Arrangement:
                 "path_lead", "path_rhythm", "path_bass", "represent", "bonus")},
             shipping=shipping,
             song_length_s=duration,
+            tuning=parse_tuning(row.get("tuning")),
+            cent_offset=cent_offset,
         )
 
     @property
@@ -130,6 +173,10 @@ class Arrangement:
         return "unknown"
 
     @property
+    def tuning_family(self) -> str:
+        return tuning_family(self.tuning, self.route)
+
+    @property
     def unsupported_reason(self) -> str | None:
         if (self.arrangement_name or "").casefold() == "vocals":
             return "non_instrument"
@@ -143,7 +190,8 @@ class Arrangement:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            **asdict(self), "route": self.route, "variant": self.variant,
+            **asdict(self), "tuning": list(self.tuning) if self.tuning is not None else None,
+            "tuning_family": self.tuning_family, "route": self.route, "variant": self.variant,
             "playable": self.unsupported_reason is None,
             "unsupported_reason": self.unsupported_reason,
             "label_source": "manifest_fields", "numbered_label": None,
@@ -224,6 +272,8 @@ class Catalog:
             "id_status_counts": dict(Counter(result.status for result in resolutions)),
             "playable_routes": dict(Counter(result.matches[0].route for result in resolutions
                                            if result.status == "resolved")),
+            "playable_tuning_families": dict(Counter(result.matches[0].tuning_family for result in resolutions
+                                                    if result.status == "resolved")),
         }
 
 

@@ -3,6 +3,11 @@ game: Rocksmith 2014
 description: Generation-only Rocksmith prototype
 Rocksmith 2014:
   song_check_count: 10
+  # all, standard_only, or standard_and_drop_only (includes shifted families).
+  tuning_filter: all
+  # To force primary Lead only: allowed_paths: [lead], allowed_variants: [primary].
+  allowed_paths: [lead, rhythm, bass]
+  allowed_variants: [primary, alternate, bonus, unknown]
   # Exact song keys and 32-digit arrangement PersistentIDs, not display names.
   excluded_song_keys: []
   excluded_arrangement_ids: []

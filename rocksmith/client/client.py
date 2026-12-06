@@ -11,19 +11,26 @@ import uuid
 from CommonClient import ClientCommandProcessor, CommonContext
 from Utils import async_start
 from MultiServer import mark_raw
-from .catalog import Catalog, CatalogError
+from .catalog import Catalog, CatalogError, TUNING_FILTERS
 from .catalog_scan import CatalogScanError, scan_catalog
 from .catalog_storage import default_catalog_path, default_gameplay_path, load_install_directory, save_install_directory, startup_catalog_path
 from .assignments import AssignmentError, build_mapping, digest, local_issues, storage_key, validate_mapping
 from ..items import GAME, ITEM_NAME_TO_ID
 from ..locations import LOCATION_NAME_TO_ID, MAX_SONG_CHECKS
+from ..policies import arrangement_filters
 
 logger = logging.getLogger("Client")
 
 
 def validate_slot_data(data: object) -> dict:
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 1:
-        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1.")
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2, 3):
+        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1, 2 or 3.")
+    arrangement_filters(data)
+    policy = data.get("tuning_filter", "all" if data["schema_version"] == 1 else None)
+    if not isinstance(policy, str) or policy not in TUNING_FILTERS:
+        raise ValueError("Slot data has an invalid or missing tuning filter.")
+    if data["schema_version"] == 1 and policy != "all":
+        raise ValueError("Tuning filters require slot-data schema 2.")
     seed = data.get("assignment_seed")
     if not isinstance(seed, str) or not re.fullmatch(r"[0-9a-fA-F]{32}", seed):
         raise ValueError("Slot data is missing a valid assignment seed.")
@@ -464,9 +471,13 @@ class RocksmithContext(CommonContext):
             missing = len(local_issues(self.mapping, self.catalog))
             assignment += f" | {missing} unavailable locally" if missing else " | Catalog verified"
         return (f"Connected as {self.auth} | Seed: {self.server_seed_name}\n"
-                f"Slot data: schema 1 | {items}\n"
+                f"Slot data: schema {self.slot_data['schema_version']} | {items}\n"
                 f"Assignment: {assignment}"
                 + (f" | {self.mapping_hash[:12]}" if self.mapping_hash else "")
+                + f"\nTuning filter: {self.slot_data.get('tuning_filter', 'all').replace('_', ' ')}"
+                + (f" | Paths: {', '.join(self.slot_data['allowed_paths'])}"
+                   f" | Variants: {', '.join(self.slot_data['allowed_variants'])}"
+                   if self.slot_data['schema_version'] >= 3 else "")
                 + "\n" + (f"Telemetry: {self.gameplay.status}" if self.gameplay else "Telemetry is not started")
                 + (" | Goal reported" if self.finished_game else ""))
 

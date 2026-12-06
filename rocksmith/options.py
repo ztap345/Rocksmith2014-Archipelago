@@ -3,9 +3,10 @@
 from dataclasses import dataclass
 import re
 
-from Options import OptionSet, PerGameCommonOptions, Range
+from Options import Choice, OptionSet, PerGameCommonOptions, Range
 
 from .locations import MAX_SONG_CHECKS
+from .policies import PATHS, VARIANTS, validate_selection
 
 
 class SongCheckCount(Range):
@@ -15,6 +16,67 @@ class SongCheckCount(Range):
     range_start = 1
     range_end = MAX_SONG_CHECKS
     default = 10
+
+
+class TuningFilter(Choice):
+    """Tunings eligible for first-join arrangement assignment.
+
+    Standard includes uniformly shifted standard tunings (E, Eb, D, etc.). Drop
+    lowers the lowest string two more semitones. Restrictive modes exclude other
+    and unknown tunings. Bass uses its four active strings. Does not filter pitch
+    calibration (CentOffset). Rescan older catalogs to collect tuning metadata.
+    """
+
+    display_name = "Tuning Filter"
+    option_all = 0
+    option_standard_only = 1
+    option_standard_and_drop_only = 2
+    default = 0
+
+
+class AllowedPaths(OptionSet):
+    """Eligible paths: lead, rhythm, bass. Use [lead] to force Lead arrangements.
+
+    Choose at least one. Combined with variant, tuning, and exclusion filters before
+    first-join assignment; requires a newly generated room to change.
+    """
+
+    display_name = "Allowed Paths"
+    valid_keys = PATHS
+    valid_keys_casefold = True
+    default = PATHS
+
+    def __init__(self, value, random_str=None):
+        normalized = [item.casefold() if isinstance(item, str) else item for item in value]
+        selected = set(normalized) if random_str else set(validate_selection(normalized, PATHS, "allowed_paths"))
+        super().__init__(selected, random_str)
+
+    def verify(self, world, player_name, plando_options):
+        super().verify(world, player_name, plando_options)
+        validate_selection(self.value, PATHS, "allowed_paths")
+
+
+class AllowedVariants(OptionSet):
+    """Eligible variants: primary, alternate, bonus, unknown. Use [primary] for primary only.
+
+    Unknown means the manifest does not identify the variant reliably. Included by
+    default to preserve the existing pool; omit it to require known variants.
+    Choose at least one. Does not require playing every arrangement of a song.
+    """
+
+    display_name = "Allowed Variants"
+    valid_keys = VARIANTS
+    valid_keys_casefold = True
+    default = VARIANTS
+
+    def __init__(self, value, random_str=None):
+        normalized = [item.casefold() if isinstance(item, str) else item for item in value]
+        selected = set(normalized) if random_str else set(validate_selection(normalized, VARIANTS, "allowed_variants"))
+        super().__init__(selected, random_str)
+
+    def verify(self, world, player_name, plando_options):
+        super().verify(world, player_name, plando_options)
+        validate_selection(self.value, VARIANTS, "allowed_variants")
 
 
 class ExcludedSongKeys(OptionSet):
@@ -43,5 +105,8 @@ class ExcludedArrangementIds(OptionSet):
 @dataclass
 class RocksmithOptions(PerGameCommonOptions):
     song_check_count: SongCheckCount
+    tuning_filter: TuningFilter
+    allowed_paths: AllowedPaths
+    allowed_variants: AllowedVariants
     excluded_song_keys: ExcludedSongKeys
     excluded_arrangement_ids: ExcludedArrangementIds

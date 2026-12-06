@@ -9,7 +9,7 @@ FIELDS = {
     'artist': 'ArtistName', 'arrangement_name': 'ArrangementName',
     'arrangement_type': 'ArrangementType', 'shipping': 'Shipping',
     'song_partition': 'SongPartition', 'arrangement_sort': 'ArrangementSort',
-    'song_length_s': 'SongLength',
+    'song_length_s': 'SongLength', 'cent_offset': 'CentOffset',
 }
 PROPERTIES = {'route_mask': 'routeMask', 'path_lead': 'pathLead', 'path_rhythm': 'pathRhythm',
               'path_bass': 'pathBass', 'represent': 'represent', 'bonus': 'bonusArr'}
@@ -40,6 +40,8 @@ def manifest_records(document, archive, manifest):
         row.update({key: field(attributes, name) for key, name in FIELDS.items()})
         properties = field(attributes, 'ArrangementProperties')
         row.update({key: field(properties, name) for key, name in PROPERTIES.items()})
+        tuning = field(attributes, 'Tuning')
+        row['tuning'] = [field(tuning, f'string{index}') for index in range(6)] if isinstance(tuning, dict) else None
         yield row
 
 
