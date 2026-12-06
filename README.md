@@ -162,8 +162,9 @@ durable gameplay ledger is now in the OS user-data directory, normally
 APWorld replacement and cache cleanup. Nothing automatically moves/deletes existing
 development ledgers; use `--gameplay-store` with an existing ledger when needed.
 
-The native RSMods DLL is still installed separately and currently requires the tested
-Debug build. There is no native change/rebuild for this packaging increment. Scans
+The native RSMods DLL is still installed separately. The production-support candidate
+adds explicit-opt-in Release support; see the Release smoke test below. Packaging the
+client did not change the native DLL or require an APWorld update. Scans
 still require PowerShell 7 and the installed RSMods parser libraries; catalog loading
 and gameplay reporting do not require the scanner. Parser/native redistribution is
 separate work. The source-only parser fallback is not required by the packaged client.
@@ -637,8 +638,9 @@ uses `build/prepare-mixed-game.py` (it refuses an existing fixture directory); o
 The native launcher's **Archipelago** tab now exposes **Enable Archipelago gameplay
 telemetry** and a bounded local TCP port. Both save to the game's `[Archipelago]` INI
 section and require restarting Rocksmith. The default port remains `53513`; the external
-client already accepts `--telemetry-port` for a custom value. Release DLL telemetry stays
-disabled. No AP server is needed for the settings/transport test below.
+client already accepts `--telemetry-port` for a custom value. Debug and Release now support
+opt-in telemetry on the validated Remastered executable. No AP server is needed for the
+settings/transport-only sequence below.
 
 Build the **GUI** project in the existing `RSMods/RSMods.sln` (Debug/Win32 maps it to
 Debug/x64). The native build script builds only the DLL. For a controlled GUI build with
@@ -697,9 +699,105 @@ regressions and all 134 client tests passed again; an isolated render of the des
 was visually inspected. A brief launcher reopen/edit/reopen check remains for the final
 layout; the native DLL and previously verified port/disable behavior did not change.
 
+## Production native Release smoke test
+
+This candidate enables the existing validated observers in Release/Win32. No new hooks,
+offsets, gameplay commands or client protocol changes were added. Missing settings now
+default telemetry **off in both builds**; existing `EnableTelemetry=1` remains enabled
+when image/signature checks pass. `VerboseTelemetry=0` is the quiet default. Quiet mode
+still publishes the same timer/counter/attempt/result data; it suppresses detailed logs.
+
+From the workspace root in Git Bash, with Rocksmith closed, build the DLL:
+
+```bash
+RSMODS_CONFIGURATION=Release bash ./build-rsmods.sh
+```
+
+Build the existing GUI project as Release/x64 in Visual Studio if you want the updated
+help/defaults, or use its existing MSBuild project directly:
+
+```bash
+MSYS2_ARG_CONV_EXCL='*' \
+"C:/Program Files/Microsoft Visual Studio/2022/Community/MSBuild/Current/Bin/MSBuild.exe" \
+RSMods/GUI/GUI.csproj -restore -t:Build \
+-p:Configuration=Release -p:Platform=x64 \
+-p:PostBuildEvent= -p:PostBuildEventUseInBuild=false
+```
+
+Then deploy the successful native artifacts separately and open the built launcher:
+
+```bash
+bash ./deploy-rsmods.sh
+./RSMods/Installer/Resources/RSModsGUI/RSMods.exe
+```
+
+The installed APWorld/client 0.1.1 is unchanged: no APWorld rebuild/reinstall is needed.
+Do not mix artifacts from a later Debug build; both native configurations write to the
+same Installer/Resources location. The deploy script creates the existing opt-in debug
+log file. Release should show no native debug-console window.
+
+1. **Disabled cold start.** In the native launcher, turn telemetry off and leave the port
+   at 53513. Close the launcher, launch Rocksmith to its main menu, wait five seconds,
+   and exit. Keep the AP client closed. The log should have startup_schema=2, enabled=0,
+   requested_enabled=0, debug_build=0, and hooks/sampling/TCP skipped. There must be no
+   telemetry observer installation or listener for that process. Preserve this log before
+   the next launch if you want both modes independently archived.
+2. **Enable quiet mode.** Reopen the built native launcher, enable telemetry, keep port
+   53513 and close it. In the game's existing `[Archipelago]` section, verify
+   `VerboseTelemetry=0` (the updated GUI preserves/writes this default). Settings require
+   restarting Rocksmith. Do not edit other INI settings.
+3. Open **Rocksmith 2014 Client** through the stock AP launcher. In Catalog, load this
+   repository's `build/production-rsmods/manual/catalog.json` **before connecting**.
+   It contains only South Park Theme / Primus / primary Lead.
+4. Start this fresh stock server in a separate Git Bash terminal:
+
+   ```bash
+   "C:/ProgramData/Archipelago/ArchipelagoServer.exe" \
+     "C:/Users/Admin/Documents/RocksmithArchipelago/Rocksmith2014-Archipelago/build/production-rsmods/manual/output/AP_32939414838198795485.zip" \
+     --host 127.0.0.1 --port 38281
+   ```
+
+   Connect the client to `127.0.0.1:38281` as **RocksmithTest**, no password. Expect the
+   correct Lead assignment, first check unlocked and no completed check. This is seed
+   12353; the earlier packaged-client room/save is separate and remains untouched.
+5. **Release observations.** Launch Rocksmith normally via Steam. The log should show
+   all three observers installed, startup_schema=2, enabled=1, requested_enabled=1,
+   debug_build=0, verbose=0, no invalid configuration flags and listening on 53513.
+   Confirm the client connects. With normal guitar/audio setup, start South Park Theme Lead.
+6. **Pause/restart/RR rejection.** After roughly eight seconds, pause for five seconds,
+   Resume, play another five seconds, then pause and Restart. Confirm the chart returns
+   to the beginning. After a few seconds, open RR settings with Space and start Practice
+   Section briefly. Use the traditional RR pause menu to Resume Song, then pause and
+   Exit Song. The AP check must remain incomplete. Attempt summaries should show restart
+   and RR invalidation; quiet mode intentionally omits detailed menu/heartbeat/drain logs.
+7. **Clean completion.** Start the same Lead arrangement again and let it finish normally,
+   without RR/restart. Expect one accepted check, one Encore Clear and goal completion.
+   The concise result summary should be eligible with more than half of the 38.127s
+   chart in active_ms. Accuracy is not a requirement. Close/reopen the client, reconnect,
+   and confirm the same completed mapping/item state without another reward.
+8. Close game/client/launchers. In the server use `/save`, wait for confirmation, then
+   `/exit`. Report disabled behavior, absence of a debug console, quiet logging, pause /
+   restart / RR observations, completion and reconnect. Existing profiling need not be repeated.
+
+If detailed diagnostics are needed later, close Rocksmith/native launcher, set
+`VerboseTelemetry=1`, and relaunch. This restores detailed logging without changing the
+telemetry protocol or gameplay-check rules. Unsupported executables/signatures disable
+sampling and TCP; any partially installed pass-through observer remains until process
+exit rather than being live-unhooked.
+
+**December 5 runtime test passed.** The developer confirmed following this sequence exactly:
+disabled startup, pause/restart/RR rejection, clean completion and reconnect recovery worked.
+Both startup logs show debug_build=0; enabled mode installed all three observers with
+verbose=0 and produced no detailed identity/heartbeat/drain logs. Native attempt 1 ended at
+Restart, attempt 2 was invalidated by RR, and attempt 3 completed with active_ms=34113.
+The persistent ledger contains exactly one accepted check for this room/session, and the
+server delivered Encore Clear once. Client restart restored the same mapping and goal.
+Evidence is archived under ignored `build/production-rsmods/manual/evidence/`; the tester
+confirmed game/client/server/launchers were closed. No new profiling claim is made.
+
 ## Telemetry disabled/enabled profiling
 
-The native Debug DLL reads this setting once at startup from the game's
+The native DLL reads this setting once at startup from the game's
 existing `RSMods.ini`. Add this section once, or edit its existing key; preserve other settings:
 
 ```ini
@@ -708,10 +806,14 @@ EnableTelemetry=0
 ```
 
 `0` skips telemetry hook installation, sampling and TCP startup. `1` enables the existing
-behavior. Missing key preserves the previous Debug-enabled default; other values disable
-telemetry and log a warning. Release stays disabled regardless of the setting. Fully close
+behavior on the validated image. Missing/invalid keys default disabled in both builds;
+invalid values log a warning. Fully close
 Rocksmith before editing and relaunch afterward: this is not a live toggle, because native
 hooks live until process exit. The RSMods launcher now exposes this setting as described above.
+
+The accepted historical performance spot check below used the previous Debug diagnostic
+build. Current production defaults are opt-in/quiet; no repeat benchmark is required for
+this smoke test. `VerboseTelemetry=1` can restore detailed logging when diagnosing an issue.
 
 First rebuild/deploy through the normal workspace scripts with Rocksmith closed. Deploy
 only the successful build. Use that same DLL and unchanged other INI/game/RTSS settings
