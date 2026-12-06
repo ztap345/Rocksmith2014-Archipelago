@@ -164,10 +164,9 @@ development ledgers; use `--gameplay-store` with an existing ledger when needed.
 
 The native RSMods DLL is still installed separately. The production-support candidate
 adds explicit-opt-in Release support; see the Release smoke test below. Packaging the
-client did not change the native DLL or require an APWorld update. Scans
-still require PowerShell 7 and the installed RSMods parser libraries; catalog loading
-and gameplay reporting do not require the scanner. Parser/native redistribution is
-separate work. The source-only parser fallback is not required by the packaged client.
+client did not change the native DLL or require an APWorld update. Catalog scans now
+use the bundled offline Python reader and native dependencies; no PowerShell or RSMods
+parser DLLs are required. Native RSMods redistribution remains separate work.
 
 Launcher arguments can be passed using its standard separator, for example:
 
@@ -901,6 +900,46 @@ stress can be added if a later concern warrants them; they are not required for 
 Report labels, available FPS/low/frame-time metrics, audio/stutter observations and raw logs.
 If enabled runs are worse beyond repeated-run variation, investigate before adding features.
 
+## Bundled offline catalog scanning
+
+The APWorld includes nine pinned, unmodified reader/dependency wheels (about 4.6 MB
+compressed), their original license notices, and wheel/file SHA-256 manifests.
+Only a scanner worker imports them. World generation, AP networking and native gameplay
+telemetry do not use them. The former PowerShell exporter is retained under
+`tools/reference/` for development comparisons and is excluded from the APWorld.
+
+Scanner dependencies extract automatically to `Utils.cache_path("rocksmith", "scanner")`
+under a content-hash directory. Validated extractions are reused; damaged contents are
+quarantined and rebuilt. No packages are installed into AP, no elevated permission is
+needed, and no network request occurs. Unsupported runtimes or conflicting preloaded
+dependencies report a scan error while preserving the previous catalog.
+The initial native bundle supports Windows x64 CPython 3.13, including stock AP 0.6.8's
+Python 3.13.15. Other scanner ABIs/platforms are not yet packaged; loading an existing
+catalog remains available independently.
+
+**Runtime-verified automatically:** an isolated copy of stock frozen AP 0.6.8 completed
+cold/warm scans with external network access denied in the parent and all Python socket
+access denied in the worker. Reader, AES and the Pydantic native core were verified to
+load from the private bundle. All 150 tests passed, including the Release bridge harness. Both scans returned 7,677 arrangements from 1,707 archives.
+A fresh reference-exporter scan matched every arrangement field and per-archive metadata;
+only generation/provenance fields and timestamp formatting differ. No game assets changed.
+This is process-level socket blocking, not a machine-wide network disconnect.
+
+**Runtime-verified manually (tester confirmation):** the developer followed the scan,
+restart/rescan, cancellation and explicit catalog-load sequence exactly and reported
+that all steps worked as expected. The client was closed afterward. This confirms the
+client workflow; offline operation was separately verified by the automated stock-runtime test.
+
+To repeat the manual test (no RSMods rebuild, game, AP server or Internet required):
+
+1. Close the AP client/launcher. Install `dist/rocksmith.apworld` through the existing
+   Archipelago launcher, then reopen **Rocksmith 2014 Client**.
+2. In **Catalog**, confirm the saved installation folder and click **Scan Installed Songs**.
+   Expect a successful catalog load with the same songs/arrangements as before.
+3. Restart the client and scan again to exercise cached dependency loading.
+4. Start another scan and click **Cancel**. The previously loaded catalog should remain.
+5. Load an explicit catalog JSON to confirm that path overrides still work. Close the client.
+
 ## Catalog and TCP diagnostic tools
 
 These tools were migrated from the framework checkout. The Python modules use only the
@@ -908,16 +947,16 @@ standard library and can run directly with Python 3.13, without Archipelago setu
 Both tools are included in `rocksmith.apworld` but loaded only by the client; generation
 does not import them or require scanner dependencies.
 
-The current exporter requires PowerShell 7 and the existing RSMods GUI parser assemblies
-`Rocksmith2014PsarcLib.dll` and `Newtonsoft.Json.dll`. Its default parser directory is
-the selected game's `RSMods` folder; override it with `-ParserDirectory` for another location.
-Loose-source client scans retain the sibling `../RSMods/GUI/Lib` fallback. Scanner parser
-redistribution/packaging remains future work. No parser DLLs or game assets are bundled.
+The Catalog tab uses bundled rsrtools/Welder and pinned Windows x64 Python 3.13 dependencies.
+They extract automatically under the Archipelago cache and run in a separate worker.
+No pip installation, download, PowerShell or RSMods parser DLL is needed by players.
+The optional command below runs the former exporter for development comparisons only.
+See [the scanner dependency notices](rocksmith/client/scanner_vendor/README.md).
 
 From this repository in Git Bash:
 
 ```bash
-pwsh -NoProfile -File ./rocksmith/client/ExportRocksmithCatalog.ps1 \
+pwsh -NoProfile -File ./tools/reference/ExportRocksmithCatalog.ps1 \
   -GameDirectory 'G:/SteamLibrary/steamapps/common/Rocksmith2014' \
   -OutputPath './local-data/catalog.json'
 

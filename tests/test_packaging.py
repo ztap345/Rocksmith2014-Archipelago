@@ -91,7 +91,8 @@ class ArchiveTests(unittest.TestCase):
             self.assertIn("rocksmith/components.py", names)
             self.assertIn("rocksmith/client/client.py", names)
             self.assertIn("rocksmith/client/launcher.py", names)
-            self.assertIn("rocksmith/client/ExportRocksmithCatalog.ps1", names)
+            self.assertIn("rocksmith/client/scanner_vendor/manifest.json", names)
+            self.assertTrue(any(name.endswith(".whl") for name in names))
             self.assertTrue(all(name.startswith("rocksmith/") for name in names))
             self.assertFalse(any(".sqlite" in name or "__pycache__" in name or "local-data/" in name for name in names))
 
@@ -120,8 +121,8 @@ from worlds.rocksmith.client import client
 assert '.apworld' in client.__file__
 assert 'worlds.rocksmith.client.ui' not in sys.modules
 from importlib.resources import as_file, files
-with as_file(files('worlds.rocksmith.client').joinpath('ExportRocksmithCatalog.ps1')) as resource:
-    assert resource.is_file() and '#Requires -Version 7.0' in resource.read_text()
+with as_file(files('worlds.rocksmith.client').joinpath('scanner_vendor', 'manifest.json')) as resource:
+    assert resource.is_file() and 'sha256' in resource.read_text()
 print('isolated archive import, lazy registration and resource extraction passed')
 """
             core = Path(worlds.__file__).resolve().parent.parent

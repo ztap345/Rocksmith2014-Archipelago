@@ -1,6 +1,6 @@
 """Local Rocksmith metadata lookup for the external client; generation does not use it.
 
-Export metadata with ExportRocksmithCatalog.ps1, then run:
+Scan metadata from the client's Catalog tab, then run:
     python rocksmith/client/catalog.py summary <catalog.json>
     python rocksmith/client/catalog.py resolve <catalog.json> <arrangement-id> [...]
 

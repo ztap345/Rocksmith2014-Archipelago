@@ -62,7 +62,9 @@ def build_archive(destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as output:
         for path in sorted((ROOT / "rocksmith").rglob("*")):
-            if not path.is_file() or path.suffix not in {".py", ".ps1"}:
+            vendor = (path.is_relative_to(ROOT / "rocksmith" / "client" / "scanner_vendor")
+                      and path.suffix in {".whl", ".json", ".md"})
+            if not path.is_file() or (path.suffix not in {".py"} and not vendor):
                 continue
             output.write(path, path.relative_to(ROOT).as_posix())
         output.writestr("rocksmith/archipelago.json", json.dumps(manifest, indent=2) + "\n")
