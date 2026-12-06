@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from RocksmithCatalogScan import CatalogScanError
-from RocksmithClient import RocksmithContext
+from worlds.rocksmith.client.catalog_scan import CatalogScanError
+from worlds.rocksmith.client.client import RocksmithContext
 from test_assignments import make_catalog, catalog_dict
 
 
@@ -31,15 +31,15 @@ class CatalogControlTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_scan_keeps_current_catalog(self):
         original = self.ctx.catalog
-        with patch("RocksmithClient.scan_catalog", side_effect=CatalogScanError("bad archive")):
+        with patch("worlds.rocksmith.client.client.scan_catalog", side_effect=CatalogScanError("bad archive")):
             self.ctx.begin_catalog_scan("game")
             self.assertFalse(await self.ctx.catalog_task)
         self.assertIs(self.ctx.catalog, original)
         self.assertIn("bad archive", self.ctx.catalog_status)
 
     async def test_install_preference_write_failure_does_not_block_scan(self):
-        with patch("RocksmithClient.save_install_directory", side_effect=OSError("read-only settings")), \
-                patch("RocksmithClient.scan_catalog", return_value=self.path), \
+        with patch("worlds.rocksmith.client.client.save_install_directory", side_effect=OSError("read-only settings")), \
+                patch("worlds.rocksmith.client.client.scan_catalog", return_value=self.path), \
                 self.assertLogs("Client", level="WARNING") as logs:
             self.ctx.begin_catalog_scan("game")
             self.assertTrue(await self.ctx.catalog_task)
@@ -51,7 +51,7 @@ class CatalogControlTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(output, self.ctx.catalog_cache_path)
             progress("[1/1] songs.psarc")
             return self.path
-        with patch("RocksmithClient.scan_catalog", side_effect=export):
+        with patch("worlds.rocksmith.client.client.scan_catalog", side_effect=export):
             self.ctx.begin_catalog_scan("chosen game")
             self.assertTrue(await self.ctx.catalog_task)
         self.assertEqual(len(self.ctx.catalog.records), 3)
@@ -65,7 +65,7 @@ class CatalogControlTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.Event().wait()
             finally:
                 cleaned.set()
-        with patch("RocksmithClient.scan_catalog", side_effect=export):
+        with patch("worlds.rocksmith.client.client.scan_catalog", side_effect=export):
             self.ctx.begin_catalog_scan("game")
             await entered.wait()
             self.assertFalse(self.ctx.begin_catalog_load(self.path))

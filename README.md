@@ -11,17 +11,18 @@ Broader song/executable compatibility remains unverified.
 
 ## Repository layout
 
-- `rocksmith/`: the generation package and APWorld manifest.
+- `rocksmith/`: generation, APWorld manifest and lazy launcher registration.
+- `rocksmith/client/`: packaged external client runtime and scanner resource.
 - `examples/Rocksmith.yaml`: a minimal player configuration.
-- `RocksmithCatalog.py`: standard-library catalog validation and arrangement ID lookup.
-- `RocksmithCatalogScan.py`: asynchronous exporter wrapper with cancellation and validated cache publication.
-- `RocksmithCatalogStorage.py`: Archipelago cache location, startup-path selection and saved installation folder.
-- `RocksmithTelemetry.py`: standard-library diagnostic TCP receiver and durable receipts.
-- `RocksmithClient.py`: CommonClient-based AP connection, slot-data and item status.
-- `RocksmithClientUI.py`: server/status controls using Archipelago's existing UI and terminal prompts.
-- `RocksmithAssignments.py`: deterministic proposals and validation of server-stored arrangement mappings.
-- `RocksmithGameplay.py`: observed-attempt authorization, durable accepted checks and AP goal reporting.
-- `ExportRocksmithCatalog.ps1`: read-only archive metadata exporter (PowerShell 7).
+- `rocksmith/client/catalog.py`: standard-library catalog validation and arrangement ID lookup.
+- `rocksmith/client/catalog_scan.py`: asynchronous exporter wrapper with cancellation and validated cache publication.
+- `rocksmith/client/catalog_storage.py`: Archipelago cache location, startup-path selection and saved installation folder.
+- `rocksmith/client/telemetry.py`: standard-library diagnostic TCP receiver and durable receipts.
+- `rocksmith/client/client.py`: CommonClient-based AP connection, slot-data and item status.
+- `rocksmith/client/ui.py`: server/status controls using Archipelago's existing UI and terminal prompts.
+- `rocksmith/client/assignments.py`: deterministic proposals and validation of server-stored arrangement mappings.
+- `rocksmith/client/gameplay.py`: observed-attempt authorization, durable accepted checks and AP goal reporting.
+- `rocksmith/client/ExportRocksmithCatalog.ps1`: read-only archive metadata exporter (PowerShell 7).
 - `tests/`: world, catalog, receiver, and optional native transport tests.
 - `archipelago-dev.json`: upstream source commit, archive checksum, and development Python version.
 - `tools/dev.py`: setup, test, package, and generation commands.
@@ -33,7 +34,9 @@ Archipelago core. Development uses upstream Archipelago revision
 `8d0b7201c87e333c65cd8d8fe0a1dc69db50cc47` (0.6.9), recorded in
 `archipelago-dev.json`. Setup verifies the downloaded source ZIP against its recorded
 SHA-256 before extraction. Python 3.13 is required for managed setup; the tested patch
-version is 3.13.17. Other core versions and stock launcher installation remain unverified.
+version is 3.13.17. The packaged client also passed generation, launcher startup and
+client/server join/rejoin on an isolated stock Archipelago **0.6.8** Windows runtime
+(Python 3.13.15). The APWorld minimum is 0.6.8; other core versions remain unverified.
 
 ## Prototype generation rules
 
@@ -132,12 +135,91 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Next milestones
 
-1. Validate eligible gameplay checks and goal reporting in Rocksmith against the local AP server.
-2. Add scan controls and incremental archive caching; this prototype currently loads exported catalog JSON.
-3. Validate the complete loop in a mixed-game multiworld, including reconnect/offline cases.
-4. Validate installation and generation through a compatible stock Archipelago launcher.
-5. Future task when ready: add GitHub Actions using the pinned development dependency
-   to run tests, generate a test seed, and publish build artifacts. No workflow is included yet.
+1. Resolve scanner/native redistribution and production native build delivery.
+2. Improve Songs/Catalog usability before player-facing distribution; validate clean setup,
+   hosted rooms and update/rollback behavior.
+3. Add continuous-time/accuracy checks, instrument/arrangement options and the planned YAML pass.
+4. Deferred: automatic install discovery, incremental archive caching and GitHub Actions
+   using the pinned development dependency. Existing completion/mixed-game tests, catalog
+   controls and launcher telemetry controls are already implemented and runtime-verified.
+
+## Installable APWorld and launcher client
+
+`dist/rocksmith.apworld` version **0.1.1** now contains both the generation world and
+the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
+the same lazy component convention as APQuest/SC2. No Archipelago core patches,
+separate client executable, development checkout or virtual environment are needed
+to run the installed client. The source build remains `py -3.13 tools/dev.py build`.
+
+Install with the stock launcher's **Install APWorld** action and select that archive,
+then restart the launcher. Open **Rocksmith 2014 Client**. Standard terminal prompts
+still handle slot name/password; room links using `archipelago://` are supported.
+The existing `tools/dev.py client` command remains available for development.
+
+Catalog cache location and explicit `--catalog` overrides are unchanged. The default
+durable gameplay ledger is now in the OS user-data directory, normally
+`%LOCALAPPDATA%\Archipelago\rocksmith\gameplay.sqlite3` on Windows. This survives
+APWorld replacement and cache cleanup. Nothing automatically moves/deletes existing
+development ledgers; use `--gameplay-store` with an existing ledger when needed.
+
+The native RSMods DLL is still installed separately and currently requires the tested
+Debug build. There is no native change/rebuild for this packaging increment. Scans
+still require PowerShell 7 and the installed RSMods parser libraries; catalog loading
+and gameplay reporting do not require the scanner. Parser/native redistribution is
+separate work. The source-only parser fallback is not required by the packaged client.
+
+Launcher arguments can be passed using its standard separator, for example:
+
+```bash
+"C:/ProgramData/Archipelago/ArchipelagoLauncher.exe" "Rocksmith 2014 Client" -- --telemetry-port 53514
+```
+
+Automated validation passed all **144 tests** against the APWorld ZIP, including
+source-free lazy registration/resource extraction and existing game-to-AP regressions.
+An isolated stock 0.6.8 runtime passed generation, client startup, live server join and
+assignment restoration after restart. An archive-only Kivy GUI test loaded JSON and
+scanned 7,677 records using installed parser DLLs and the temporarily extracted exporter.
+The December 5 manual installed-client sequence passed: the developer confirmed APWorld
+installation, launcher startup, real song completion and client restart recovery. Installed
+archive SHA-256 matches the candidate. Native/client/server logs and the default persistent
+ledger corroborate one accepted check, one Encore Clear and unchanged restored assignment.
+
+Prepared manual test (Windows, using the existing installed AP 0.6.8):
+
+1. With the AP launcher/client closed, install `dist/rocksmith.apworld` through the stock
+   launcher. Restart it and confirm **Rocksmith 2014 Client** appears and opens normally.
+2. In Catalog, load `build/packaging/manual/catalog.json` from this repository **before
+   connecting to the room**. Expect exactly one arrangement: South Park Theme, Primus,
+   primary Lead. This prevents first join assigning a different song from your full cache.
+3. Start the fresh server in Git Bash (adjust the repository path if needed):
+
+   ```bash
+   "C:/ProgramData/Archipelago/ArchipelagoServer.exe" \
+     "C:/Users/Admin/Documents/RocksmithArchipelago/Rocksmith2014-Archipelago/build/packaging/manual/output/AP_02971130794895653005.zip" \
+     --host 127.0.0.1 --port 38281
+   ```
+
+4. Connect the launcher-started client to `127.0.0.1:38281`, answering **RocksmithTest**
+   at the slot prompt. No password. Confirm South Park Theme Lead is assigned and 0/1
+   checks completed, with its first check unlocked.
+5. Launch Rocksmith normally through Steam with telemetry enabled on 53513. Confirm the
+   client logs a telemetry connection. With your usual working guitar/audio setup, play
+   South Park Theme **Lead** normally to results without RR. Expect one check, Encore
+   Clear and goal reporting. No accuracy threshold is required.
+6. Close/reopen the client through the launcher and reconnect. Confirm the same assignment,
+   completed check and goal state, without another item. The full cache may auto-load on
+   restart; it must not change the room's already confirmed assignment.
+7. Close Rocksmith/client. In the server use `/save`, wait for confirmation, then `/exit`.
+   Report launcher startup, catalog controls, completion and reconnect results.
+
+This fixture is one completion check, seed 12352, room `02971130794895653005`, slot
+RocksmithTest, Lead PersistentID `86B6B5773BD33AB14A73C584C1A320CA`, duration 38.127s.
+It was generated with the isolated stock 0.6.8 generator; the automated server smoke
+used a separate ten-check room and did not play or pre-complete this manual room.
+The developer completed this sequence successfully. Evidence is archived under ignored
+`build/packaging/manual/evidence/`: native/launcher/client/server logs, room save and a
+consistent read-only-source SQLite backup. This validates the existing-machine installed
+client path; a fresh-machine setup and public hosted room remain separate coverage.
 
 ## Local Archipelago client test
 
@@ -286,7 +368,7 @@ Assignment alone sends no location checks or goal status. Gameplay reporting is 
 ## Gameplay check and goal test
 
 The client now includes the read-only telemetry receiver. Close any separate
-`RocksmithTelemetry.py` receiver and other Rocksmith AP clients before testing; the DLL
+`rocksmith/client/telemetry.py` receiver and other Rocksmith AP clients before testing; the DLL
 bridge has one active consumer. Use the existing tested telemetry DLL. This change does
 not require rebuilding/deploying RSMods. Launch Rocksmith normally through Steam.
 
@@ -345,7 +427,7 @@ py -3.13 tools/dev.py client --catalog build/gameplay-majority-test/catalog.json
 7. Close the game/client and exit the server normally. Report the actual outcome and any
    rejected-completion reason. AP logs are in the managed source's `logs/`; the gameplay ledger
    for this sequence is `build/gameplay-majority-test/gameplay.sqlite3`. Ordinary client runs default
-   to `logs/rocksmith-gameplay.sqlite3` in this repository.
+   to the persistent OS user-data ledger described above.
 
 The client needs a fresh observed native attempt ID after readiness. If it attaches mid-song
 without an existing recorded claim, or readiness/unlocks arrive between the boundary samples,
@@ -393,10 +475,12 @@ available independently and retains its original CLI/receipt format.
 ## Catalog controls in the client
 
 The **Catalog** tab loads exported JSON and scans installed songs without a terminal
-export command. No native rebuild/deployment or new dependency is needed. Scanning still
-uses the prototype's existing PowerShell 7 (`pwsh`) and parser DLLs from sibling
-`../RSMods/GUI/Lib`; bundling those libraries remains a packaging task. Loading JSON
-does not require PowerShell or the parser libraries.
+export command. No native rebuild/deployment or new dependency is needed. Scanning uses
+PowerShell 7 (`pwsh`) and the existing parser DLLs in the selected game's `RSMods` folder.
+Loose-source development can fall back to sibling `../RSMods/GUI/Lib`. The PowerShell
+exporter is a bundled resource extracted temporarily when running from an APWorld ZIP.
+Redistributing the parser DLLs remains a separate task. Loading JSON needs neither
+PowerShell nor parser libraries.
 
 - **Catalog JSON → Browse → Load Catalog** validates an existing JSON using the same
   resolver as `/catalog`. The status shows success or the reason it was rejected. Invalid
@@ -719,26 +803,26 @@ If enabled runs are worse beyond repeated-run variation, investigate before addi
 
 These tools were migrated from the framework checkout. The Python modules use only the
 standard library and can run directly with Python 3.13, without Archipelago setup.
-Neither tool is imported by the generation package or included in `rocksmith.apworld`.
+Both tools are included in `rocksmith.apworld` but loaded only by the client; generation
+does not import them or require scanner dependencies.
 
 The current exporter requires PowerShell 7 and the existing RSMods GUI parser assemblies
 `Rocksmith2014PsarcLib.dll` and `Newtonsoft.Json.dll`. Its default parser directory is
-the sibling `../RSMods/GUI/Lib`; override it with `-ParserDirectory` for another location.
-This is a retained prototype dependency, not a requirement for seed generation.
-Parser redistribution/packaging and replacing this cross-repository dependency remain
-future tasks. No DLLs or game assets are bundled here.
+the selected game's `RSMods` folder; override it with `-ParserDirectory` for another location.
+Loose-source client scans retain the sibling `../RSMods/GUI/Lib` fallback. Scanner parser
+redistribution/packaging remains future work. No parser DLLs or game assets are bundled.
 
 From this repository in Git Bash:
 
 ```bash
-pwsh -NoProfile -File ./ExportRocksmithCatalog.ps1 \
+pwsh -NoProfile -File ./rocksmith/client/ExportRocksmithCatalog.ps1 \
   -GameDirectory 'G:/SteamLibrary/steamapps/common/Rocksmith2014' \
   -OutputPath './local-data/catalog.json'
 
-py -3.13 RocksmithCatalog.py summary ./local-data/catalog.json
-py -3.13 RocksmithCatalog.py resolve ./local-data/catalog.json ARRANGEMENT_PERSISTENT_ID
+py -3.13 rocksmith/client/catalog.py summary ./local-data/catalog.json
+py -3.13 rocksmith/client/catalog.py resolve ./local-data/catalog.json ARRANGEMENT_PERSISTENT_ID
 
-py -3.13 RocksmithTelemetry.py --catalog ./local-data/catalog.json
+py -3.13 rocksmith/client/telemetry.py --catalog ./local-data/catalog.json
 ```
 
 Use an actual 32-digit PersistentID in place of `ARRANGEMENT_PERSISTENT_ID`. For a quick
@@ -755,7 +839,7 @@ are recorded explicitly. Snapshots are not separate result receipts. These recei
 diagnostic records, not AP location checks. The DLL retains a bounded in-memory journal;
 results not received before the game exits cannot be recovered from it.
 
-The default receipt store is now under this repository's `logs/rocksmith-ipc.sqlite3`.
+The diagnostic receipt store defaults to `logs/rocksmith-ipc.sqlite3` under the current directory.
 No existing catalog or receipt database is moved automatically. Use `--event-store` with
 an existing database path to preserve its deduplication history. `logs/` and `local-data/`
 are ignored by Git. Keep personal exports and runtime artifacts out of source commits.

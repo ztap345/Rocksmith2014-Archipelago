@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import Utils
-from RocksmithCatalogStorage import default_catalog_path, load_install_directory, save_install_directory, startup_catalog_path
+from worlds.rocksmith.client.catalog_storage import default_catalog_path, load_install_directory, save_install_directory, startup_catalog_path
 
 
 class CatalogStorageTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class CatalogStorageTests(unittest.TestCase):
         self.existing.write_bytes(b"existing catalog is not moved or overwritten")
 
     def test_default_delegates_to_archipelago_game_specific_cache(self):
-        with patch("RocksmithCatalogStorage.cache_path", return_value=str(self.cache)) as resolver:
+        with patch("worlds.rocksmith.client.catalog_storage.cache_path", return_value=str(self.cache)) as resolver:
             self.assertEqual(default_catalog_path(), self.cache)
         resolver.assert_called_once_with("rocksmith", "catalog.json")
         self.assertFalse(self.cache.parent.exists())
@@ -61,7 +61,7 @@ class CatalogStorageTests(unittest.TestCase):
             self.assertEqual((game / name).read_bytes(), b"unchanged game file")
 
     def test_invalid_install_selection_does_not_overwrite_saved_preference(self):
-        with patch("RocksmithCatalogStorage.persistent_store") as store:
+        with patch("worlds.rocksmith.client.catalog_storage.persistent_store") as store:
             self.assertIsNone(save_install_directory(self.root))
             (self.root / "Rocksmith2014.exe").touch()
             self.assertIsNone(save_install_directory(self.root))
@@ -69,10 +69,10 @@ class CatalogStorageTests(unittest.TestCase):
 
     def test_missing_or_invalid_install_preference_is_empty(self):
         for settings in ({}, {"rocksmith": []}, {"rocksmith": {"install_directory": 42}}):
-            with self.subTest(settings=settings), patch("RocksmithCatalogStorage.persistent_load", return_value=settings):
+            with self.subTest(settings=settings), patch("worlds.rocksmith.client.catalog_storage.persistent_load", return_value=settings):
                 self.assertEqual(load_install_directory(), "")
 
     def test_unavailable_saved_folder_is_restored_without_discovery(self):
         saved = str(self.root / "disconnected-drive")
-        with patch("RocksmithCatalogStorage.persistent_load", return_value={"rocksmith": {"install_directory": saved}}):
+        with patch("worlds.rocksmith.client.catalog_storage.persistent_load", return_value={"rocksmith": {"install_directory": saved}}):
             self.assertEqual(load_install_directory(), saved)

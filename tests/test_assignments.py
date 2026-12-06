@@ -1,8 +1,8 @@
 from copy import deepcopy
 import unittest
 
-from RocksmithAssignments import AssignmentError, build_mapping, digest, local_issues, storage_key, validate_mapping
-from RocksmithCatalog import Catalog
+from worlds.rocksmith.client.assignments import AssignmentError, build_mapping, digest, local_issues, storage_key, validate_mapping
+from worlds.rocksmith.client.catalog import Catalog
 from test_catalog import record
 
 IDENTITY = ("test-seed", 0, 1)

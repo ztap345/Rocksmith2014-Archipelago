@@ -18,7 +18,7 @@ import websockets
 from worlds.rocksmith import RocksmithWorld
 from worlds.rocksmith.items import ITEM_NAME_TO_ID
 
-from RocksmithClient import RocksmithContext, validate_address, validate_slot_data
+from worlds.rocksmith.client.client import RocksmithContext, validate_address, validate_slot_data
 
 ROOT = Path(__file__).resolve().parents[1]
 

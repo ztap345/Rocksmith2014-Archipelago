@@ -2,8 +2,13 @@ import json
 from pathlib import Path
 from unittest import TestCase
 from tempfile import TemporaryDirectory
+import sys
 
-from RocksmithCatalog import Arrangement, Catalog, CatalogError, main, normalize_id
+if "worlds.rocksmith" in sys.modules:
+    from worlds.rocksmith.client.catalog import Arrangement, Catalog, CatalogError, main, normalize_id
+else:  # Also exercise the stdlib-only tool without loading an APWorld environment.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rocksmith"))
+    from client.catalog import Arrangement, Catalog, CatalogError, main, normalize_id
 
 
 LEAD = "B91F03722071A0312DFC118F9DDDF919"

@@ -6,8 +6,8 @@ from MultiServer import send_items_to, send_new_items
 from NetUtils import NetworkItem, ClientStatus
 from worlds.rocksmith.items import ITEM_NAME_TO_ID
 
-from RocksmithClient import RocksmithContext
-from RocksmithGameplay import GameplayRuntime
+from worlds.rocksmith.client.client import RocksmithContext
+from worlds.rocksmith.client.gameplay import GameplayRuntime
 from test_assignments import make_catalog
 from test_client import APServerTestBase, wait_until
 from test_gameplay import frame, snapshot, result

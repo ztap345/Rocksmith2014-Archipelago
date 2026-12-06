@@ -6,8 +6,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from RocksmithGameplay import AttemptGate, GameplayStore
-from RocksmithTelemetry import connection
+from worlds.rocksmith.client.gameplay import AttemptGate, GameplayStore
+from worlds.rocksmith.client.telemetry import connection
 
 PID = "1" * 32
 OTHER = "2" * 32

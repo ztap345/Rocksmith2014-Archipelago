@@ -15,7 +15,7 @@ remain null. Catalogs are local artifacts; keep them outside source commits.
 param(
     [Parameter(Mandatory)][string]$GameDirectory,
     [Parameter(Mandatory)][string]$OutputPath,
-    [string]$ParserDirectory = (Join-Path $PSScriptRoot '../RSMods/GUI/Lib'),
+    [string]$ParserDirectory = (Join-Path $GameDirectory 'RSMods'),
     [string[]]$Archive,
     [switch]$HashArchives,
     [switch]$Overwrite

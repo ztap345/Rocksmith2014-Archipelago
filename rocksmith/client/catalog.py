@@ -1,8 +1,8 @@
 """Local Rocksmith metadata lookup for the external client; generation does not use it.
 
 Export metadata with ExportRocksmithCatalog.ps1, then run:
-    python RocksmithCatalog.py summary <catalog.json>
-    python RocksmithCatalog.py resolve <catalog.json> <arrangement-id> [...]
+    python rocksmith/client/catalog.py summary <catalog.json>
+    python rocksmith/client/catalog.py resolve <catalog.json> <arrangement-id> [...]
 
 This module uses only the standard library. It does not import worlds, register a
 game, connect to a server, scan archives, or award checks. Labels are derived

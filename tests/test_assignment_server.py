@@ -7,9 +7,9 @@ from unittest.mock import patch
 from MultiServer import Context, server
 import websockets
 
-from RocksmithAssignments import digest, storage_key
-from RocksmithClient import RocksmithContext
-from RocksmithCatalog import Catalog
+from worlds.rocksmith.client.assignments import digest, storage_key
+from worlds.rocksmith.client.client import RocksmithContext
+from worlds.rocksmith.client.catalog import Catalog
 from test_client import APServerTestBase, wait_until
 from test_assignments import catalog_dict, make_catalog
 

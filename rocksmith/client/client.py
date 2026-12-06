@@ -1,4 +1,4 @@
-"""Archipelago connection prototype. Launch with: python tools/dev.py client."""
+"""Rocksmith CommonClient runtime, launched by its APWorld component or dev tools."""
 
 import asyncio
 from copy import deepcopy
@@ -11,12 +11,12 @@ import uuid
 from CommonClient import ClientCommandProcessor, CommonContext
 from Utils import async_start
 from MultiServer import mark_raw
-from RocksmithCatalog import Catalog, CatalogError
-from RocksmithCatalogScan import CatalogScanError, scan_catalog
-from RocksmithCatalogStorage import default_catalog_path, load_install_directory, save_install_directory, startup_catalog_path
-from RocksmithAssignments import AssignmentError, build_mapping, digest, local_issues, storage_key, validate_mapping
-from worlds.rocksmith.items import GAME, ITEM_NAME_TO_ID
-from worlds.rocksmith.locations import LOCATION_NAME_TO_ID, MAX_SONG_CHECKS
+from .catalog import Catalog, CatalogError
+from .catalog_scan import CatalogScanError, scan_catalog
+from .catalog_storage import default_catalog_path, default_gameplay_path, load_install_directory, save_install_directory, startup_catalog_path
+from .assignments import AssignmentError, build_mapping, digest, local_issues, storage_key, validate_mapping
+from ..items import GAME, ITEM_NAME_TO_ID
+from ..locations import LOCATION_NAME_TO_ID, MAX_SONG_CHECKS
 
 logger = logging.getLogger("Client")
 
@@ -471,7 +471,7 @@ class RocksmithContext(CommonContext):
                 + (" | Goal reported" if self.finished_game else ""))
 
     def make_gui(self):
-        from RocksmithClientUI import RocksmithManager
+        from .ui import RocksmithManager
         return RocksmithManager
 
 
@@ -484,8 +484,8 @@ async def run_client(args):
         if catalog_path:
             await ctx.load_catalog(catalog_path)
         if not args.no_telemetry:
-            from RocksmithGameplay import GameplayRuntime
-            gameplay = ctx.gameplay = GameplayRuntime(ctx, args.gameplay_store, args.telemetry_port)
+            from .gameplay import GameplayRuntime
+            gameplay = ctx.gameplay = GameplayRuntime(ctx, args.gameplay_store or default_gameplay_path(), args.telemetry_port)
             gameplay.start()
         # Do not put credentials in the initial address passed to CommonClient.server_loop.
         if args.connect:

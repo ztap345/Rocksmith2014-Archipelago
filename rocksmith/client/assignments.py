@@ -7,7 +7,7 @@ from copy import deepcopy
 import hashlib
 import json
 
-from RocksmithCatalog import Catalog, normalize_id
+from .catalog import Catalog, normalize_id
 
 SCHEMA = 1
 ALGORITHM = "sha256-v1"

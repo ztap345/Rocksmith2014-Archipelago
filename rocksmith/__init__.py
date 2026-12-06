@@ -1,10 +1,11 @@
-"""Generation package; the external connection client lives outside this package."""
+"""Generation and lazy launcher registration; gameplay networking stays in the client."""
 
 from worlds.AutoWorld import World
 
 from . import items, regions, rules
 from .locations import LOCATION_NAME_TO_ID
 from .options import RocksmithOptions
+from . import components as components
 
 
 class RocksmithWorld(World):

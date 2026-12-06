@@ -7,12 +7,17 @@ from pathlib import Path
 import socket
 import sqlite3
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import patch
 
-from RocksmithTelemetry import EventStore, ProtocolError, Session, connection as receive_connection, decode_line
+if "worlds.rocksmith" in sys.modules:
+    from worlds.rocksmith.client.telemetry import EventStore, ProtocolError, Session, connection as receive_connection, decode_line
+else:  # Keep the independent diagnostic receiver tests runnable with only Python.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rocksmith"))
+    from client.telemetry import EventStore, ProtocolError, Session, connection as receive_connection, decode_line
 
 
 def frame(kind, **fields):

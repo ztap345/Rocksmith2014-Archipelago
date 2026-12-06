@@ -20,8 +20,7 @@ def load_world(archipelago: Path, archive: Path | None = None):
     if not (archipelago / "worlds" / "AutoWorld.py").is_file():
         raise ValueError(f"Not an Archipelago source checkout: {archipelago}")
     sys.path.insert(0, str(archipelago))
-    # Local catalog/receiver tools and their tests must resolve from this repository,
-    # including when an explicit AP checkout still contains prototype copies.
+    # Resolve developer tooling and test helpers from this repository.
     sys.path.insert(0, str(ROOT))
     # Dev tools use the already prepared environment; never install dependencies.
     import ModuleUpdate
@@ -62,7 +61,9 @@ def build_archive(destination: Path) -> None:
     manifest.update(container.get_manifest())
     destination.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as output:
-        for path in sorted((ROOT / "rocksmith").rglob("*.py")):
+        for path in sorted((ROOT / "rocksmith").rglob("*")):
+            if not path.is_file() or path.suffix not in {".py", ".ps1"}:
+                continue
             output.write(path, path.relative_to(ROOT).as_posix())
         output.writestr("rocksmith/archipelago.json", json.dumps(manifest, indent=2) + "\n")
     print(f"Built {destination}")
@@ -82,7 +83,7 @@ def main() -> None:
     client.add_argument("--nogui", action="store_true", help="Use only the command-line interface")
     client.add_argument("--catalog", type=Path, help="Explicit catalog JSON; otherwise load catalog.json from the Archipelago rocksmith cache")
     client.add_argument("--telemetry-port", type=int, default=53513, help="RSMods loopback TCP port (default 53513)")
-    client.add_argument("--gameplay-store", type=Path, default=ROOT / "logs" / "rocksmith-gameplay.sqlite3",
+    client.add_argument("--gameplay-store", type=Path,
                         help="Durable observed-attempt and accepted-check ledger")
     client.add_argument("--no-telemetry", action="store_true", help="Connection/assignment-only client; disable gameplay reporting")
     server = commands.add_parser("server", help="Run AP's local server; remaining arguments go to MultiServer")
@@ -123,7 +124,7 @@ def main() -> None:
             parser.error("The output filename must be rocksmith.apworld.")
         build_archive(args.output.resolve())
     elif args.command == "gameplay-fixture":
-        from RocksmithCatalog import Catalog
+        from worlds.rocksmith.client.catalog import Catalog
         resolution = Catalog.load(args.catalog).resolve(args.arrangement_id)
         if resolution.status != "resolved":
             parser.error(f"Test arrangement is not uniquely playable: {resolution.status}")
@@ -136,7 +137,7 @@ def main() -> None:
             "arrangements": [resolution.matches[0].to_dict()]}, indent=2) + "\n", encoding="utf-8")
         print(f"Prepared one-check test for {resolution.matches[0].artist} — {resolution.matches[0].title}; {output}")
     elif args.command == "client":
-        from RocksmithClient import launch
+        from worlds.rocksmith.client.client import launch
         launch(args)
     elif args.command == "server":
         import asyncio

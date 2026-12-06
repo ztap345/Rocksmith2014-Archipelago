@@ -9,13 +9,13 @@ import sqlite3
 
 from NetUtils import ClientStatus
 from websockets.exceptions import ConnectionClosed
-from worlds.rocksmith.items import ITEM_NAME_TO_ID
-from RocksmithAssignments import storage_key
-from RocksmithCatalog import normalize_id
-from RocksmithTelemetry import EventStore, run as receive_telemetry
+from ..items import ITEM_NAME_TO_ID
+from .assignments import storage_key
+from .catalog import normalize_id
+from .telemetry import EventStore, run as receive_telemetry
+from .catalog_storage import default_gameplay_path
 
 logger = logging.getLogger("Client")
-DEFAULT_STORE = Path(__file__).resolve().parent / "logs" / "rocksmith-gameplay.sqlite3"
 
 
 def positive(value, zero=False):
@@ -204,9 +204,9 @@ class AttemptGate:
 
 
 class GameplayRuntime:
-    def __init__(self, ctx, path=DEFAULT_STORE, port=53513):
+    def __init__(self, ctx, path=None, port=53513):
         self.ctx, self.port = ctx, port
-        self.store = GameplayStore(Path(path))
+        self.store = GameplayStore(Path(path) if path is not None else default_gameplay_path())
         self.gate = AttemptGate(self.store, self.authorization)
         self.wakeup = asyncio.Event()
         self.status = f"Waiting for Rocksmith on 127.0.0.1:{port}"

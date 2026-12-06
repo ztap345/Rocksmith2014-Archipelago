@@ -14,12 +14,15 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-from RocksmithCatalog import Catalog, CatalogError
+if __package__:
+    from .catalog import Catalog, CatalogError
+else:  # Keep the diagnostic receiver usable directly with the standard library.
+    from catalog import Catalog, CatalogError
 
 PROTOCOL = 1
 DEFAULT_PORT = 53513
 MAX_LINE = 65536
-DEFAULT_STORE = Path(__file__).resolve().parent / "logs" / "rocksmith-ipc.sqlite3"
+DEFAULT_STORE = Path("logs") / "rocksmith-ipc.sqlite3"
 
 
 class ProtocolError(ValueError):
