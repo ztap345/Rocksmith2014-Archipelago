@@ -1,8 +1,12 @@
 from worlds.generic.Rules import set_rule
+from .progression import ENCORE_LOCATION_NAME, song_unlock_name
 
 
 def set_rules(world) -> None:
     for index in range(1, world.options.song_check_count.value + 1):
         location = world.multiworld.get_location(f"Song Check {index:02d}", world.player)
-        set_rule(location, lambda state, required=index - 1: state.has("Song Unlock", world.player, required))
+        if index not in world.starting_songs:
+            set_rule(location, lambda state, name=song_unlock_name(index): state.has(name, world.player))
+    required = [world.get_location(f"Song Check {index:02d}") for index in world.goal_songs]
+    set_rule(world.get_location(ENCORE_LOCATION_NAME), lambda state: all(location.can_reach(state) for location in required))
     world.multiworld.completion_condition[world.player] = lambda state: state.has("Encore Clear", world.player)

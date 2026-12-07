@@ -40,12 +40,23 @@ client/server join/rejoin on an isolated stock Archipelago **0.6.8** Windows run
 
 ## Prototype generation rules
 
-`song_check_count` selects 1–50 generic arrangement-completion checks (default 10).
-`Song Check 01` is available immediately. Each received `Song Unlock` makes one more
-check available in numeric order. The pool contains one fewer unlock than checks.
-The final check has a locked, network-addressed `Encore Clear` item; receiving it
-satisfies the world goal. `Practice Token` is repeatable filler for AP common options.
-These are provisional scaffold rules, not finalized gameplay balance.
+`song_check_count` selects 1–50 arrangement-completion checks (default 10).
+`starting_song_count` makes a random set available immediately (default 2, capped to
+the song count). Every remaining song has its own item, such as `Song 07 Unlock`.
+Receiving that item opens only Song Check 07, independent of other unlocks. The Songs
+tab identifies the locally assigned artist/title/arrangement for each numbered item.
+Global AP item names remain numbered because assignment happens after generation.
+
+`goal: all_songs` requires all assigned song checks. `goal: random_subset` requires
+the specific random set selected at generation, with size `goal_song_count` (default 5,
+must not exceed the song count). Required and optional songs are labelled in the client;
+the set persists with the room. Both modes count AP-confirmed checks, including server
+collection. They do not require a separate personal-play record.
+
+After the required checks are confirmed, the client clears the separate `Encore`
+location. Its fixed `Encore Clear` item permits goal reporting. Each song check contains
+a randomized item; the pool has one unique unlock per locked song and one `Practice
+Token` filler per starting song. This keeps N song checks plus Encore balanced.
 
 Logical access is enforced by the client; this prototype does not hide songs inside
 Rocksmith. Completion requires an eligible observed attempt reaching results, with Riff
@@ -53,7 +64,8 @@ Repeater invalidating that attempt. Time and accuracy thresholds,
 arrangement-mode options, and mastery or score checks are deferred.
 
 Locations have stable IDs independent of the installed library. The experimental item
-IDs are `0x52530000`–`0x52530002`; location IDs are `0x52530101`–`0x52530132`.
+IDs include `0x52530000`–`0x52530002` and song keys `0x52530201`–`0x52530232`;
+song location IDs are `0x52530101`–`0x52530132`, with Encore at `0x525301FF`.
 They are checked against the locally loaded worlds, but are not globally reserved.
 
 ## Options and slot data
@@ -67,11 +79,11 @@ Both default to empty lists. Generation validates identifier syntax without need
 catalog. Whether identifiers resolve, or leave enough eligible arrangements, must be
 checked by the future client before saving an assignment.
 
-Slot-data schema 1 contains an assignment seed, ordered completion checks with location
-IDs and unlock requirements, both exclusion lists, the goal location ID, and the RR
-invalidation policy. All values are plain JSON data. The assignment seed is drawn once
-per player during generation; it is an input to the future assignment algorithm, not
-a saved arrangement mapping or its persistence mechanism.
+New rooms use slot-data schema 4 and APWorld/client 0.4.0. Checks carry their specific
+required item ID (null for starting songs), and slot data records the goal mode and fixed
+required location set, alongside existing filters and assignment inputs. Older clients
+reject this schema. This client also supports existing schemas 1–3 with their original
+linear unlocks and final-song goal; existing room assignments are not rerolled.
 
 ## Development commands
 
@@ -145,7 +157,7 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.3.0** now contains both the generation world and
+`dist/rocksmith.apworld` version **0.4.0** now contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1150,3 +1162,61 @@ LeadAny selects three Lead variants; BassOnly selects one Bass; LeadPrimary sele
 South Park Theme primary Lead. Only LeadPrimary needs the short playthrough/reconnect
 check. Install the new APWorld first; no RSMods rebuild/deployment is needed. Manual
 validation is pending, and the previous tuning-only fixture remains usable with this client.
+## Independent song access and completion indicators
+
+The access/completion correction introduced in client 0.3.1 displays two independent states in Songs:
+
+- **Access: Locked/Unlocked**, based on received unlock items.
+- **Check: Completed/Not completed**, based on AP server clearance (including collection
+  or release), with Pending AP confirmation while a locally earned check is being sent.
+
+For example, `Access: Locked | Check: Completed` is valid. Another participant's goal
+can collect an item at a song check without unlocking that song. A subsequent Song Unlock
+changes Access to Unlocked while Check stays Completed. Summary counts distinguish songs
+unlocked from AP checks completed, and local availability errors remain visible.
+
+That initial correction was presentation-only. Gameplay authorization, played-record storage,
+progression, goal rules, slot data and native telemetry behavior remain unchanged.
+There is no third Played indicator or new play-accounting feature in this patch.
+
+All 179 tests passed. The dedicated regression uses the real AP goal/auto-collect handler and verifies locked
+plus completed, later unlocked plus completed, unchanged reward behavior and reconnect
+persistence. Existing eligibility and Release bridge tests are also run.
+Manual test artifacts are under ignored build/completion-state/manual/. The room places
+Collector's APQuest filler at Rocksmith Check 02 (South Park Theme). Complete the
+pre-equipped APQuest goal with auto-release disabled in this diagnostic room, inspect
+the two states, grant one diagnostic Song Unlock, and inspect them again. No Rocksmith
+launch, native rebuild, deployment or rescan is required. See TEST_SEQUENCE.md.
+
+## Combined nonlinear progression and goals candidate
+
+Version 0.4.0 includes the independent indicators alongside song-specific unlocks and
+the two goals described above. Required songs are labelled Goal song; the rest Optional.
+Access items are shown with each assigned title. AP-confirmed completion counts toward
+either goal, including collection, as requested. There is no Played indicator or new
+personal-play requirement.
+
+**Local runtime-verified:** all 188 tests pass, including the Release bridge harness,
+new real-server song-key/reconnect and all/subset-goal tests, malformed schema-4 rejection,
+and multi-seed multiplayer fill/accessibility. Existing linear-room tests use explicit
+legacy fixtures. The isolated stock AP 0.6.8 generator produced the two-mode diagnostic
+room; its frozen Python 3.13.15 runtime validated both new slot configurations and built
+their assignments using the packaged client.
+
+The [combined test sequence](docs/nonlinear-test.md) uses one room and two short South
+Park Theme playthroughs. Candidate `dist/rocksmith.apworld` is ready to install for that
+test; no native rebuild, telemetry deployment or catalog rescan is needed. Ignored
+artifacts/evidence live under `build/nonlinear/`.
+
+**Tester-confirmed runtime result, December 6, 2026:** the RandomGoalsRetry run used
+South Park Theme primary Lead in fresh room 18843827296143456661, seed 12359. The tester
+followed the retry sequence exactly and confirmed that the attempt armed, the random-subset
+goal completed and reconnect recovery worked. Rocksmith, client and server were closed.
+The initial RandomGoals join had used the full catalog, so its immutable assignment
+contained non-test songs; the retry supplied its small catalog explicitly at startup.
+Earlier AllSongs observations confirmed that sending an unlock changed access without
+completing the check, AP-clearing Check 02 left it locked, and normal gameplay completed
+Check 01. The final AllSongs manual goal result has not been explicitly confirmed;
+its complete goal flow passes the real-server automated tests. Retry artifacts are under
+`build/nonlinear-retry/`. No source fix, rebuild or native deployment was needed for the
+retry, and no commit was performed.

@@ -18,13 +18,14 @@ from .assignments import AssignmentError, build_mapping, digest, local_issues, s
 from ..items import GAME, ITEM_NAME_TO_ID
 from ..locations import LOCATION_NAME_TO_ID, MAX_SONG_CHECKS
 from ..policies import arrangement_filters
+from ..progression import unlocked_locations, validate_progression, song_unlock_name
 
 logger = logging.getLogger("Client")
 
 
 def validate_slot_data(data: object) -> dict:
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2, 3):
-        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1, 2 or 3.")
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2, 3, 4):
+        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–4.")
     arrangement_filters(data)
     policy = data.get("tuning_filter", "all" if data["schema_version"] == 1 else None)
     if not isinstance(policy, str) or policy not in TUNING_FILTERS:
@@ -41,13 +42,12 @@ def validate_slot_data(data: object) -> dict:
         name = f"Song Check {index:02d}"
         if (not isinstance(check, dict) or check.get("name") != name
                 or type(check.get("location_id")) is not int or check["location_id"] != LOCATION_NAME_TO_ID[name]
-                or check.get("type") != "completion" or type(check.get("required_song_unlocks")) is not int
-                or check["required_song_unlocks"] != index - 1):
+                or check.get("type") != "completion"):
             raise ValueError(f"Invalid completion-check definition at position {index}.")
     if (type(data.get("goal_location_id")) is not int
-            or data["goal_location_id"] != checks[-1]["location_id"]
             or data.get("rr_invalidates_attempt") is not True):
         raise ValueError("Slot data has an incompatible goal or Riff Repeater policy.")
+    validate_progression(data)
     for field in ("excluded_song_keys", "excluded_arrangement_ids"):
         values = data.get(field)
         if not isinstance(values, list) or any(not isinstance(value, str) or not value or value.strip() != value
@@ -431,30 +431,43 @@ class RocksmithContext(CommonContext):
                 state = "Waiting for server"
             elif not self.items_synced:
                 state = "Syncing items"
-            elif location in self.checked_locations:
-                state = "Completed"
-            elif location in pending:
-                state = "Pending AP confirmation"
-            elif location in issues:
-                state = issues[location]
-            elif check["required_song_unlocks"] > self.song_unlocks:
+            elif location not in self.unlocked_song_locations:
                 state = "Locked"
             else:
-                state = "Available"
-            lines.append(f"\n{check['name']} — {state}\n{row['artist']} — {row['title']} | "
+                state = "Unlocked"
+            clearance = ("Completed" if location in self.checked_locations else
+                         "Pending AP confirmation" if location in pending else "Not completed")
+            goal = (" [Goal song]" if location in self.slot_data.get("goal_locations", []) else
+                    " [Optional]" if self.slot_data["schema_version"] >= 4 else "")
+            lines.append(f"\n{check['name']}{goal} — Access: {state} | Check: {clearance}\n"
+                         f"{row['artist']} — {row['title']} | "
                          f"{row['variant']} {row['route']}\n{row['persistent_id']}")
+            if location in issues:
+                lines.append("Unavailable locally: " + issues[location])
+            if self.slot_data["schema_version"] >= 4:
+                index = self.slot_data['checks'].index(check) + 1
+                lines.append("Access item: " + (song_unlock_name(index) if check['required_item_id'] is not None else "Starting song"))
         return "\n".join(lines)
 
     @property
     def song_unlocks(self):
         # Derive from CommonClient's authoritative indexed history, never increment per packet.
+        if self.slot_data and self.slot_data["schema_version"] >= 4:
+            required = {check['required_item_id'] for check in self.slot_data['checks']} - {None}
+            return len({item.item for item in self.items_received} & required)
         return sum(item.item == ITEM_NAME_TO_ID["Song Unlock"] for item in self.items_received)
+
+    @property
+    def unlocked_song_locations(self):
+        if not self.slot_data or not self.items_synced:
+            return set()
+        return unlocked_locations(self.slot_data, (item.item for item in self.items_received))
 
     @property
     def available_checks(self):
         if self.slot is None or self.slot_data is None or not self.items_synced:
             return None
-        return min(len(self.slot_data["checks"]), 1 + self.song_unlocks)
+        return len(self.unlocked_song_locations)
 
     def status_text(self):
         if self.slot is None:
@@ -464,15 +477,22 @@ class RocksmithContext(CommonContext):
         if self.slot_error:
             return f"Connected as {self.auth} | Incompatible slot data: {self.slot_error}"
         count = len(self.slot_data["checks"]) if self.slot_data else 0
-        items = (f"Song Unlocks: {self.song_unlocks} | Generic checks unlocked: {self.available_checks}/{count}"
+        items = (f"Song Unlocks: {self.song_unlocks} | Songs unlocked: {self.available_checks}/{count}"
                  if self.items_synced else "Synchronizing received-item history…")
+        locations = {check['location_id'] for check in self.slot_data['checks']}
+        cleared = len(locations & self.checked_locations)
+        goals = set(self.slot_data.get('goal_locations', []))
+        goal_text = (f"Goal songs completed: {len(goals & self.checked_locations)}/{len(goals)}"
+                     if self.slot_data['schema_version'] >= 4 else "")
         assignment = self.mapping_error or self.mapping_status
         if self.mapping is not None and self.mapping_confirmed:
             missing = len(local_issues(self.mapping, self.catalog))
             assignment += f" | {missing} unavailable locally" if missing else " | Catalog verified"
         return (f"Connected as {self.auth} | Seed: {self.server_seed_name}\n"
                 f"Slot data: schema {self.slot_data['schema_version']} | {items}\n"
-                f"Assignment: {assignment}"
+                f"AP checks completed: {cleared}/{count}\n"
+                + (goal_text + "\n" if goal_text else "")
+                + f"Assignment: {assignment}"
                 + (f" | {self.mapping_hash[:12]}" if self.mapping_hash else "")
                 + f"\nTuning filter: {self.slot_data.get('tuning_filter', 'all').replace('_', ' ')}"
                 + (f" | Paths: {', '.join(self.slot_data['allowed_paths'])}"

@@ -10,12 +10,43 @@ from .policies import PATHS, VARIANTS, validate_selection
 
 
 class SongCheckCount(Range):
-    """Number of arrangement completion checks, including the final encore check."""
+    """Number of assigned arrangement completion checks, excluding the separate Encore location."""
 
     display_name = "Song Check Count"
     range_start = 1
     range_end = MAX_SONG_CHECKS
     default = 10
+
+
+class StartingSongCount(Range):
+    """Number of initially unlocked songs, capped at Song Check Count."""
+
+    display_name = "Starting Song Count"
+    range_start = 1
+    range_end = MAX_SONG_CHECKS
+    default = 2
+
+
+class Goal(Choice):
+    """Complete all assigned song checks, or a specific random set revealed from the start.
+
+    AP-completed checks count, including server collection. The target set is fixed
+    for the generated room. This is not an 'any N songs' goal.
+    """
+
+    display_name = "Goal"
+    option_all_songs = 0
+    option_random_subset = 1
+    default = 0
+
+
+class GoalSongCount(Range):
+    """Required songs for Random Subset. Must not exceed Song Check Count; ignored for All Songs."""
+
+    display_name = "Goal Song Count"
+    range_start = 1
+    range_end = MAX_SONG_CHECKS
+    default = 5
 
 
 class TuningFilter(Choice):
@@ -105,6 +136,9 @@ class ExcludedArrangementIds(OptionSet):
 @dataclass
 class RocksmithOptions(PerGameCommonOptions):
     song_check_count: SongCheckCount
+    starting_song_count: StartingSongCount
+    goal: Goal
+    goal_song_count: GoalSongCount
     tuning_filter: TuningFilter
     allowed_paths: AllowedPaths
     allowed_variants: AllowedVariants

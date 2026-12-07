@@ -218,13 +218,13 @@ class GameplayRuntime:
         if not ctx.assignment_ready or not ctx.server or not ctx.server.socket.open:
             return None, []
         scope = (ctx.mapping_key, ctx.mapping_hash)
-        checks = {check["location_id"]: check for check in ctx.slot_data["checks"]}
         # Freeze local duration with the authorization claim for offline/replayed results.
         # Do not change the room's persisted arrangement mapping or its fingerprint.
         allowed = []
+        unlocked = ctx.unlocked_song_locations
         for row in ctx.mapping["assignments"]:
             if (row["location_id"] not in ctx.checked_locations
-                    and checks[row["location_id"]]["required_song_unlocks"] <= ctx.song_unlocks):
+                    and row["location_id"] in unlocked):
                 resolution = ctx.catalog.resolve(row["persistent_id"])
                 duration = resolution.matches[0].song_length_s if resolution.status == "resolved" else None
                 allowed.append({**row, "song_length_s": duration})
@@ -283,13 +283,16 @@ class GameplayRuntime:
         if not ctx.assignment_ready:
             return
         pending = self.pending_checks()
-        allowed = {check["location_id"] for check in ctx.slot_data["checks"]
-                   if check["required_song_unlocks"] <= ctx.song_unlocks}
+        allowed = ctx.unlocked_song_locations
         sent = await ctx.check_locations(pending & allowed)
         if sent:
             logger.info("Sent AP location checks: %s", sorted(sent))
         goal = ctx.slot_data["goal_location_id"]
+        required = set(ctx.slot_data.get("goal_locations", []))
+        if ctx.slot_data['schema_version'] >= 4 and required <= ctx.checked_locations and goal not in ctx.checked_locations:
+            await ctx.check_locations({goal})
         if (goal in ctx.checked_locations and any(item.item == ITEM_NAME_TO_ID["Encore Clear"] for item in ctx.items_received)
+                and required <= ctx.checked_locations
                 and not ctx.finished_game):
             await ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
             ctx.finished_game = True

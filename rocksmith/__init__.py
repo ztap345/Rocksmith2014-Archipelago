@@ -6,6 +6,7 @@ from . import items, regions, rules
 from .locations import LOCATION_NAME_TO_ID
 from .options import RocksmithOptions
 from . import components as components
+from .progression import SONG_UNLOCK_IDS, ENCORE_LOCATION_NAME, song_unlock_name
 
 
 class RocksmithWorld(World):
@@ -20,15 +21,23 @@ class RocksmithWorld(World):
     def generate_early(self) -> None:
         # Draw once; repeated slot-data requests must not change assignment inputs.
         self.assignment_seed = f"{self.random.getrandbits(128):032x}"
+        count = self.options.song_check_count.value
+        indices = list(range(1, count + 1))
+        self.starting_songs = set(self.random.sample(indices, min(count, self.options.starting_song_count.value)))
+        required = count if self.options.goal.current_key == "all_songs" else self.options.goal_song_count.value
+        if required > count:
+            raise ValueError("Goal Song Count cannot exceed Song Check Count for Random Subset.")
+        self.goal_songs = sorted(indices if required == count else self.random.sample(indices, required))
 
     def create_regions(self) -> None:
         regions.create_regions(self)
 
     def create_items(self) -> None:
         count = self.options.song_check_count.value
-        self.multiworld.itempool.extend(self.create_item("Song Unlock") for _ in range(count - 1))
-        # This is a real, network-addressed completion check, not a code=None event.
-        self.multiworld.get_location(f"Song Check {count:02d}", self.player).place_locked_item(
+        self.multiworld.itempool.extend(self.create_item(song_unlock_name(index))
+                                       for index in range(1, count + 1) if index not in self.starting_songs)
+        self.multiworld.itempool.extend(self.create_item("Practice Token") for _ in self.starting_songs)
+        self.multiworld.get_location(ENCORE_LOCATION_NAME, self.player).place_locked_item(
             self.create_item("Encore Clear"))
 
     def create_item(self, name: str) -> items.RocksmithItem:
@@ -43,7 +52,9 @@ class RocksmithWorld(World):
     def fill_slot_data(self) -> dict:
         count = self.options.song_check_count.value
         return {
-            "schema_version": 3,
+            "schema_version": 4,
+            "goal_mode": self.options.goal.current_key,
+            "goal_locations": [LOCATION_NAME_TO_ID[f"Song Check {index:02d}"] for index in self.goal_songs],
             "tuning_filter": self.options.tuning_filter.current_key,
             "allowed_paths": sorted(self.options.allowed_paths.value),
             "allowed_variants": sorted(self.options.allowed_variants.value),
@@ -53,9 +64,9 @@ class RocksmithWorld(World):
             "checks": [
                 {"location_id": LOCATION_NAME_TO_ID[f"Song Check {index:02d}"],
                  "name": f"Song Check {index:02d}", "type": "completion",
-                 "required_song_unlocks": index - 1}
+                 "required_item_id": None if index in self.starting_songs else SONG_UNLOCK_IDS[index]}
                 for index in range(1, count + 1)
             ],
-            "goal_location_id": LOCATION_NAME_TO_ID[f"Song Check {count:02d}"],
+            "goal_location_id": LOCATION_NAME_TO_ID[ENCORE_LOCATION_NAME],
             "rr_invalidates_attempt": True,
         }

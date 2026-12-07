@@ -3,6 +3,10 @@ game: Rocksmith 2014
 description: Generation-only Rocksmith prototype
 Rocksmith 2014:
   song_check_count: 10
+  starting_song_count: 2
+  goal: all_songs
+  # For goal: random_subset, choose a count no larger than song_check_count.
+  goal_song_count: 5
   # all, standard_only, or standard_and_drop_only (includes shifted families).
   tuning_filter: all
   # To force primary Lead only: allowed_paths: [lead], allowed_variants: [primary].

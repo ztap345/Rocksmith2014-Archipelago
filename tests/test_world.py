@@ -9,6 +9,7 @@ from worlds.rocksmith import RocksmithWorld
 from worlds.rocksmith.items import ITEM_NAME_TO_ID
 from worlds.rocksmith.locations import LOCATION_NAME_TO_ID
 from worlds.rocksmith.options import ExcludedArrangementIds, ExcludedSongKeys, SongCheckCount
+from worlds.rocksmith.progression import ENCORE_LOCATION_NAME, SONG_UNLOCK_IDS, song_unlock_name
 
 
 class WorldTests(unittest.TestCase):
@@ -19,10 +20,10 @@ class WorldTests(unittest.TestCase):
         for count in (1, 10, 50):
             with self.subTest(count=count):
                 mw = self.make_world(count)
-                self.assertEqual(len(mw.get_locations()), count)
+                self.assertEqual(len(mw.get_locations()), count + 1)
                 self.assertEqual(len(mw.get_unfilled_locations()), len(mw.itempool))
-                self.assertEqual(len(mw.itempool), count - 1)
-                goal = mw.get_location(f"Song Check {count:02d}", 1)
+                self.assertEqual(len(mw.itempool), count)
+                goal = mw.get_location(ENCORE_LOCATION_NAME, 1)
                 self.assertTrue(goal.locked)
                 self.assertEqual(goal.item.name, "Encore Clear")
                 self.assertEqual(goal.item.code, ITEM_NAME_TO_ID["Encore Clear"])
@@ -31,12 +32,17 @@ class WorldTests(unittest.TestCase):
     def test_unlock_gates_and_goal(self):
         mw = self.make_world(5)
         state = CollectionState(mw)
-        for unlocked in range(5):
-            self.assertEqual([loc.name for loc in mw.get_reachable_locations(state)],
-                             [f"Song Check {index:02d}" for index in range(1, unlocked + 2)])
+        starts = mw.worlds[1].starting_songs
+        owned = set(starts)
+        for index in range(1, 6):
+            if index in starts:
+                continue
+            self.assertEqual({loc.name for loc in mw.get_reachable_locations(state)},
+                             {f"Song Check {value:02d}" for value in owned})
             self.assertFalse(mw.has_beaten_game(state))
-            # Isolate inventory gates from AP's logical collection of reachable items.
-            state.collect(mw.worlds[1].create_item("Song Unlock"), prevent_sweep=True)
+            state.collect(mw.worlds[1].create_item(song_unlock_name(index)), prevent_sweep=True)
+            owned.add(index)
+        self.assertIn(ENCORE_LOCATION_NAME, {loc.name for loc in mw.get_reachable_locations(state)})
         state.collect(mw.worlds[1].create_item("Encore Clear"), prevent_sweep=True)
         self.assertTrue(mw.has_beaten_game(state))
 
@@ -59,7 +65,7 @@ class WorldTests(unittest.TestCase):
         self.assertTrue(mw.fulfills_accessibility())
 
     def test_fixed_ids_and_no_loaded_world_collisions(self):
-        self.assertEqual(len(set(LOCATION_NAME_TO_ID.values())), 50)
+        self.assertEqual(len(set(LOCATION_NAME_TO_ID.values())), 51)
         for game, world in AutoWorldRegister.world_types.items():
             if game == RocksmithWorld.game:
                 continue
@@ -79,8 +85,9 @@ class WorldTests(unittest.TestCase):
         self.assertEqual(data["excluded_song_keys"], ["ExampleSong"])
         self.assertEqual(data["excluded_arrangement_ids"], ["AB" * 16])
         self.assertTrue(data["rr_invalidates_attempt"])
-        self.assertEqual([check["required_song_unlocks"] for check in data["checks"]], list(range(4)))
-        self.assertEqual(data["goal_location_id"], data["checks"][-1]["location_id"])
+        self.assertEqual(sum(check["required_item_id"] is None for check in data["checks"]), 2)
+        self.assertEqual(data["goal_location_id"], LOCATION_NAME_TO_ID[ENCORE_LOCATION_NAME])
+        self.assertEqual(set(data['goal_locations']), {check['location_id'] for check in data['checks']})
         self.assertEqual(len(data["assignment_seed"]), 32)
         self.assertEqual(self.make_world(4).worlds[1].fill_slot_data()["assignment_seed"], data["assignment_seed"])
 

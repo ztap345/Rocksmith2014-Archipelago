@@ -21,10 +21,11 @@ from worlds.rocksmith.items import ITEM_NAME_TO_ID
 from worlds.rocksmith.client.client import RocksmithContext, validate_address, validate_slot_data
 
 ROOT = Path(__file__).resolve().parents[1]
+from legacy_fixture import linear_seed, linear_slot_data
 
 
 def slot_data():
-    return setup_multiworld(RocksmithWorld, seed=12345).worlds[1].fill_slot_data()
+    return linear_slot_data(setup_multiworld(RocksmithWorld, seed=12345).worlds[1].fill_slot_data())
 
 
 async def wait_until(predicate, seconds=5):
@@ -43,7 +44,7 @@ class SlotDataTests(unittest.TestCase):
 
     def test_invalid_schema_and_check_definitions_fail_closed(self):
         original = slot_data()
-        for field, value in (("schema_version", True), ("schema_version", 4), ("assignment_seed", "bad"),
+        for field, value in (("schema_version", True), ("schema_version", 5), ("assignment_seed", "bad"),
                              ("tuning_filter", "drop_only"), ("tuning_filter", True),
                              ("checks", []), ("rr_invalidates_attempt", False), ("goal_location_id", 123),
                              ("excluded_song_keys", [1]), ("excluded_arrangement_ids", ["bad"])):
@@ -120,10 +121,12 @@ class APServerTestBase(unittest.IsolatedAsyncioTestCase):
         cls.directory = TemporaryDirectory()
         try:
             players = ROOT / "examples"
-            if getattr(cls, "player_yaml", None):
+            if getattr(cls, "player_yamls", None) or getattr(cls, "player_yaml", None):
                 players = Path(cls.directory.name) / "Players"
                 players.mkdir()
-                (players / "Rocksmith.yaml").write_text(cls.player_yaml, encoding="utf-8")
+                yamls = getattr(cls, "player_yamls", None) or {"Rocksmith.yaml": cls.player_yaml}
+                for name, content in yamls.items():
+                    (players / name).write_text(content, encoding="utf-8")
             result = subprocess.run([
                 sys.executable, str(ROOT / "tools" / "dev.py"), "--archipelago",
                 str(Path(CommonClient.__file__).parent), "generate", "--players", str(players),
@@ -132,6 +135,8 @@ class APServerTestBase(unittest.IsolatedAsyncioTestCase):
             if result.returncode:
                 raise RuntimeError(result.stdout + result.stderr)
             cls.seed = next(Path(cls.directory.name).glob("AP_*.zip"))
+            if not getattr(cls, 'modern_progression', False):
+                linear_seed(cls.seed)
         except BaseException:
             cls.directory.cleanup()
             raise
