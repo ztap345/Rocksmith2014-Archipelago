@@ -157,7 +157,7 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.4.0** now contains both the generation world and
+`dist/rocksmith.apworld` version **0.4.3** now contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1220,3 +1220,36 @@ Check 01. The final AllSongs manual goal result has not been explicitly confirme
 its complete goal flow passes the real-server automated tests. Retry artifacts are under
 `build/nonlinear-retry/`. No source fix, rebuild or native deployment was needed for the
 retry, and no commit was performed.
+
+## Songs UI
+
+Client 0.4.3 uses the selected B layout: lock icon on the left, number, Song/Artist,
+Arrangement, then completion icon on the right. Icon and number columns have no headers;
+rows have no status labels or repeated Song Check subtitle. Gold/purple backgrounds
+indicate goal/optional songs. Legacy rooms use a neutral background because they do not
+define a goal-song subset. Locked rows have muted text/icons and darker backgrounds,
+while remaining clickable for details. Access and completion remain independent.
+
+Search matches titles, artists, arrangements, check names and access items. Access,
+completion and goal filters can be combined; sorting supports Ready first, Goal first,
+check order and song/artist names. Reset restores the default view. Summaries retain
+whole-assignment totals below the table, alongside the legend. Row selection opens
+details including its required access item, availability issue and IDs. Diagnostics retains
+the full status and text listing, while the main connection area is shorter. Narrow
+windows scroll the table horizontally.
+
+The read-only presentation module does not change generation, progression, assignment,
+check reporting, storage, telemetry or Catalog controls. It reuses Archipelago's bundled
+Material Design icons, with no new dependency. Rows rebuild when their displayed data or
+filters change, rather than at every UI refresh.
+
+**Local runtime-verified:** all 194 tests pass, including presentation purity/legacy/pending
+states and the existing progression/native-transport coverage. Real-window checks passed
+on the development runtime and the final packaged client on isolated stock AP 0.6.8,
+including filters, details, live Locked/Completed updates, icon colors and narrow layout.
+**Tester-confirmed:** the complete initial UI sequence passed, and the tester selected B
+after comparing screenshots of both icon placements. **Unverified:** a separate manual
+run of the final layout/styling. The [UI test guide](docs/songs-ui-test.md) supports reviewing
+the existing save without repeating item awards. No game launch or playthrough is needed.
+Temporary comparisons, fixtures and screenshots are ignored under `build/songs-ui/`;
+there is no alternate-layout setting in the client. No native deployment was performed.
