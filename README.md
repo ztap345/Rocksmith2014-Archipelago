@@ -20,6 +20,8 @@ Broader song/executable compatibility remains unverified.
 - `rocksmith/client/telemetry.py`: standard-library diagnostic TCP receiver and durable receipts.
 - `rocksmith/client/client.py`: CommonClient-based AP connection, slot-data and item status.
 - `rocksmith/client/ui.py`: server/status controls using Archipelago's existing UI and terminal prompts.
+- `rocksmith/client/catalog_ui.py`: Catalog summary, scan/load controls and advanced path details.
+- `rocksmith/client/catalog_view.py`: read-only catalog counts and operation status presentation.
 - `rocksmith/client/assignments.py`: deterministic proposals and validation of server-stored arrangement mappings.
 - `rocksmith/client/gameplay.py`: observed-attempt authorization, durable accepted checks and AP goal reporting.
 - `rocksmith/client/ExportRocksmithCatalog.ps1`: read-only archive metadata exporter (PowerShell 7).
@@ -157,7 +159,7 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.4.3** now contains both the generation world and
+`dist/rocksmith.apworld` version **0.4.4** now contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1253,3 +1255,27 @@ run of the final layout/styling. The [UI test guide](docs/songs-ui-test.md) supp
 the existing save without repeating item awards. No game launch or playthrough is needed.
 Temporary comparisons, fixtures and screenshots are ignored under `build/songs-ui/`;
 there is no alternate-layout setting in the client. No native deployment was performed.
+
+## Catalog UI
+
+Client 0.4.4 groups Catalog into a loaded-catalog summary, scan/load actions and collapsed
+Advanced Details. The summary distinguishes identified songs, uniquely playable arrangements
+and raw records. These are library counts, not a new room-filtered eligibility calculation.
+Counts are cached until the active catalog changes instead of recomputed on each UI tick.
+
+Scan Installed Songs uses the remembered folder; Change Folder selects another without
+scanning. If no folder is selected, Scan prompts for one. Load Catalog File opens a chooser
+and immediately loads the selected JSON through the existing client operation. Busy controls,
+an activity indicator, Cancel, and distinct ready/error/cancel messages reflect the existing
+operation state. Advanced Details retains editable folder/file overrides, Load Path, full
+loaded/cache paths and catalog diagnostics. Existing AP icons are reused; no dependency
+was added. No exclusion tool, new filter behavior or room-assignment change is included.
+
+Scanner, loader, storage and progression source are unchanged. Failed/cancelled scans retain
+the loaded catalog; invalid explicit loads clear it as before. **Local runtime-verified:**
+all 200 packaged tests passed, including the Release bridge suite, and live GUI checks
+passed on development AP and isolated stock AP 0.6.8. **Runtime-verified, tester-confirmed
+December 8, 2026:** the complete [Catalog UI sequence](docs/catalog-ui-test.md) passed,
+including scan cancellation, a real full scan, explicit load/error recovery and cached
+catalog/saved-folder restoration after restart. The client and launcher were closed.
+No server or game launch was needed. Local evidence is ignored under `build/catalog-ui/`.
