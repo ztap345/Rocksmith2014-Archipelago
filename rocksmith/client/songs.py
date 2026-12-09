@@ -4,6 +4,15 @@ from dataclasses import dataclass
 
 from .assignments import local_issues
 from ..progression import song_unlock_name
+from ..accuracy import star_checks, percent_text
+
+
+@dataclass(frozen=True)
+class AccuracyStar:
+    tier: int
+    threshold_bps: int
+    location: int
+    check: str
 
 
 @dataclass(frozen=True)
@@ -20,6 +29,7 @@ class SongRow:
     access_item: str
     issue: str
     persistent_id: str
+    stars: tuple[AccuracyStar, ...] = ()
 
 
 def song_rows(ctx):
@@ -45,10 +55,14 @@ def song_rows(ctx):
             item = f'{count} Song Unlocks' if count else 'Starting song'
         # Legacy rooms do not define a required-song subset; do not invent one.
         goal = ('Goal song' if location in goals else 'Optional') if modern else 'Legacy goal'
+        stars = tuple(AccuracyStar(tier, star['threshold_bps'], star['location_id'],
+                                  'Completed' if star['location_id'] in ctx.checked_locations else
+                                  'Pending AP confirmation' if star['location_id'] in pending else 'Not completed')
+                      for tier, star in enumerate(star_checks(ctx.slot_data, index), 1))
         rows.append(SongRow(index, location, check['name'], assignment['title'] or 'Unknown song',
                             assignment['artist'] or 'Unknown artist',
                             f"{assignment['variant'].title()} {assignment['route']}",
-                            access, clearance, goal, item, issues.get(location, ''), assignment['persistent_id']))
+                            access, clearance, goal, item, issues.get(location, ''), assignment['persistent_id'], stars))
     return tuple(rows)
 
 
@@ -61,11 +75,13 @@ def visible_rows(rows, query='', access='All access', completion='All checks', g
             continue
         if access != 'All access' and row.access != access:
             continue
-        if completion == 'Incomplete' and row.check == 'Completed':
+        complete = row.check == 'Completed' and all(star.check == 'Completed' for star in row.stars)
+        if completion == 'Incomplete' and complete:
             continue
-        if completion == 'Completed' and row.check != 'Completed':
+        if completion == 'Completed' and not complete:
             continue
-        if completion == 'Pending' and row.check != 'Pending AP confirmation':
+        if (completion == 'Pending' and row.check != 'Pending AP confirmation'
+                and not any(star.check == 'Pending AP confirmation' for star in row.stars)):
             continue
         if goal == 'Goal songs' and row.goal != 'Goal song':
             continue
@@ -73,7 +89,8 @@ def visible_rows(rows, query='', access='All access', completion='All checks', g
             continue
         result.append(row)
     keys = {
-        'Ready first': lambda row: (not (row.access == 'Unlocked' and row.check == 'Not completed' and not row.issue),
+        'Ready first': lambda row: (not (row.access == 'Unlocked' and not row.issue and
+                                        (row.check == 'Not completed' or any(star.check == 'Not completed' for star in row.stars))),
                                     row.goal != 'Goal song', row.index),
         'Goal first': lambda row: (row.goal != 'Goal song', row.index),
         'Check order': lambda row: row.index,
@@ -88,4 +105,6 @@ def song_details(row):
             f'{row.name}\nAccess: {row.access}\nCheck: {row.check}\nGoal: {row.goal}\n'
             f'Access item: {row.access_item}\n'
             + (f'\nUnavailable locally: {row.issue}\n' if row.issue else '')
-            + f'\nArrangement ID: {row.persistent_id}\nAP location ID: {row.location}')
+            + (('\nAccuracy stars (eligible completed attempts):\n' + '\n'.join(
+                f'Star {star.tier}: {percent_text(star.threshold_bps)} — {star.check}' for star in row.stars)) if row.stars else '')
+            + f'\n\nArrangement ID: {row.persistent_id}\nAP location ID: {row.location}')

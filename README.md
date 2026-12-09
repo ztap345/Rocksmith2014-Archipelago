@@ -12,6 +12,7 @@ Broader song/executable compatibility remains unverified.
 ## Repository layout
 
 - `rocksmith/`: generation, APWorld manifest and lazy launcher registration.
+- `rocksmith/accuracy.py`: stable accuracy-star IDs, thresholds and final-counter validation.
 - `rocksmith/client/`: packaged external client runtime and scanner resource.
 - `examples/Rocksmith.yaml`: a minimal player configuration.
 - `rocksmith/client/catalog.py`: standard-library catalog validation and arrangement ID lookup.
@@ -58,16 +59,19 @@ collection. They do not require a separate personal-play record.
 After the required checks are confirmed, the client clears the separate `Encore`
 location. Its fixed `Encore Clear` item permits goal reporting. Each song check contains
 a randomized item; the pool has one unique unlock per locked song and one `Practice
-Token` filler per starting song. This keeps N song checks plus Encore balanced.
+Token` filler per starting song. This keeps N song checks plus Encore balanced. Accuracy
+stars add one location per tier per song and the same number of Practice Tokens to the
+shuffled pool. They do not add song assignments or change goal requirements.
 
 Logical access is enforced by the client; this prototype does not hide songs inside
 Rocksmith. Completion requires an eligible observed attempt reaching results, with Riff
-Repeater invalidating that attempt. Time and accuracy thresholds,
-arrangement-mode options, and mastery or score checks are deferred.
+Repeater invalidating that attempt. Configurable final-accuracy stars are optional.
+Runtime checks, any/all arrangement requirements, mastery and score checks remain deferred.
 
 Locations have stable IDs independent of the installed library. The experimental item
 IDs include `0x52530000`–`0x52530002` and song keys `0x52530201`–`0x52530232`;
 song location IDs are `0x52530101`–`0x52530132`, with Encore at `0x525301FF`.
+Accuracy-star IDs reserve `0x52531011`–`0x52531325` (five tiers per song, with gaps).
 They are checked against the locally loaded worlds, but are not globally reserved.
 
 ## Options and slot data
@@ -81,11 +85,12 @@ Both default to empty lists. Generation validates identifier syntax without need
 catalog. Whether identifiers resolve, or leave enough eligible arrangements, must be
 checked by the future client before saving an assignment.
 
-New rooms use slot-data schema 4 and APWorld/client 0.4.0. Checks carry their specific
+New rooms use slot-data schema 5 and APWorld/client 0.5.0. Checks carry their specific
 required item ID (null for starting songs), and slot data records the goal mode and fixed
-required location set, alongside existing filters and assignment inputs. Older clients
-reject this schema. This client also supports existing schemas 1–3 with their original
-linear unlocks and final-song goal; existing room assignments are not rerolled.
+required location set, alongside existing filters and assignment inputs. Accuracy targets
+are stored as integer hundredths of a percent. Older clients reject this schema. This
+client also supports schemas 1–3 with their original linear rules and schema 4 with its
+nonlinear completion-only rules; existing room assignments are not rerolled.
 
 ## Development commands
 
@@ -152,14 +157,53 @@ py -3.13 -m unittest discover -s tools/tests -v
 1. Resolve scanner/native redistribution and production native build delivery.
 2. Improve Songs/Catalog usability before player-facing distribution; validate clean setup,
    hosted rooms and update/rollback behavior.
-3. Add continuous-time/accuracy checks, instrument/arrangement options and the planned YAML pass.
+3. Configurable accuracy stars passed the live-run test. Continue instrument/arrangement
+   requirements and the planned YAML pass. Runtime checks remain deferred.
 4. Deferred: automatic install discovery, incremental archive caching and GitHub Actions
    using the pinned development dependency. Existing completion/mixed-game tests, catalog
    controls and launcher telemetry controls are already implemented and runtime-verified.
 
+### Pending gameplay and progression ideas
+
+These are design proposals, not implemented options:
+
+- **Accuracy-star goal requirement:** optionally require all configured accuracy stars
+  on designated goal songs. Currently goals require completion only. Requiring all stars
+  means meeting the highest configured threshold, not necessarily 100% accuracy.
+- **One goal-song count:** consider replacing the separate all-songs/random-subset modes
+  with a count. A count equal to the song count means all songs; a smaller count selects
+  a fixed random subset. Defaults and compatibility remain to design.
+- **DeathLink / death-run attempt invalidation:** a received player-death event should
+  invalidate the current attempt, preventing that attempt from awarding completion or
+  accuracy checks. A fresh attempt would be needed. Death-event sources, timing/races,
+  recovery and player feedback still need design. Rocksmith must continue running:
+  invalidation must not force gameplay to stop, restart or exit. DeathLink is not
+  currently implemented.
+- **In-game attempt-validity indicator:** show whether the current attempt is eligible
+  for AP checks in the Rocksmith UI, with a clear indication when invalidated (for example,
+  by a death event or Riff Repeater). Exact placement, appearance, status wording and
+  communication from the client to the native UI remain to design. This is a pending
+  UI feature, not an implemented overlay or a change to current eligibility rules.
+- **Reduce Practice filler:** the verified 40-song, three-star, three-starting-song run
+  contained 37 song unlocks, 123 Practice Tokens and Encore Clear. Practice Tokens have
+  no gameplay effect. Review useful unlocks or fewer item-bearing checks rather than
+  removing items without balancing the location count. Per-song progressive challenge
+  access is a candidate, with the explicit tradeoff of delaying higher-star eligibility
+  and potentially requiring replays; it is not an agreed progression change.
+- **Alternative arrangements:** consider allowing an eligible rhythm, bass or alternate
+  arrangement to satisfy the same song's completion and accuracy checks, so players can
+  choose an easier part. Currently each numbered song has one fixed assigned arrangement;
+  another part does not satisfy it. Additional arrangement unlocks could expand the set
+  of accepted parts without requiring every part, while an all-arrangements requirement
+  remains a separate idea. Allowed paths/variants, assignment persistence, accuracy
+  semantics and generation logic need agreement before implementation.
+
+Any future arrangement access would initially govern AP check eligibility in the client;
+it would not hide or block arrangements in Rocksmith's menus.
+
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.4.4** now contains both the generation world and
+`dist/rocksmith.apworld` version **0.5.0** now contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1279,3 +1323,51 @@ December 8, 2026:** the complete [Catalog UI sequence](docs/catalog-ui-test.md) 
 including scan cancellation, a real full scan, explicit load/error recovery and cached
 catalog/saved-folder restoration after restart. The client and launcher were closed.
 No server or game launch was needed. Local evidence is ignored under `build/catalog-ui/`.
+
+## Configurable accuracy stars
+
+Version 0.5.0 supports `accuracy_stars: 0`–`5` per assigned song; zero is the default and
+disables accuracy checks. `accuracy_low_percent` and `accuracy_high_percent` are whole
+percentages from 0 to 100 (defaults 60 and 90). Multiple tiers require low below high;
+one star uses the high setting. Intermediate targets are evenly spaced and rounded half
+up to hundredths of a percent. Three stars at 60/90 give 60%, 75%, 90%.
+
+Each tier is an AP location such as `Song 02 — Accuracy Star 3`, with a stable ID independent
+of thresholds. All tiers use the song's existing assigned arrangement and unlock item.
+They add shuffled item locations, balanced by extra Practice Tokens in the pool, without
+adding assigned songs or unlock items. Configurations are fixed in schema-5 slot data.
+Existing schema-1–4 rooms keep their behavior and do not gain stars.
+
+Only eligible completed attempts are evaluated. The client checks native accuracy
+usability/freshness, nonnegative consistent counts, nonzero judged total and agreement
+with the reported percentage. Integer ratio comparisons determine tiers, not rounded UI
+percentages. A finish can clear every reached tier. Unusable accuracy does not block a
+valid base completion. Accuracy reflects the played difficulty, not maximum difficulty,
+mastery or historical best.
+
+Songs remain replayable while any base/star checks are outstanding. Accuracy stars sit
+immediately before the right-hand completion checkmark; details and `/songs` show targets
+and statuses. Incomplete/Completed filters consider all enabled checks on the row; Ready
+first includes replays with remaining stars. Goals still use only completion locations.
+Standard AP auto-release/collection may clear optional stars after goal; filled icons
+mean AP clearance, as with the completion indicator.
+
+Reached checks and the decision commit atomically before native ACK. The ledger upgrades
+from schema 1 to 2 without deleting receipts/checks and prevents duplicate rewards across
+replays/crashes/reconnects. Old clients cannot open the upgraded ledger or join schema-5
+rooms. No native code, hooks, offsets or dependencies were added. Runtime checks remain
+deferred.
+
+**Local runtime-verified:** all 221 packaged tests pass, including Release bridge,
+threshold boundaries, invalid counters, atomic rollback, ledger upgrade, multiplayer fill,
+replay, lost-ACK recovery, schema-4 compatibility and unchanged goals. Stock AP 0.6.8
+generated the room; its frozen client passed GUI/AP/TCP checks using simulated counters.
+**Runtime-verified, tester-confirmed:** the live 40-song run completed successfully.
+A read-only audit of its ledger found 31 usable accuracy results and 93 unique native
+awards (26 completion checks, 67 stars), with no discrepancies against frozen 60%/75%/90%
+targets. Goal was reported once. This replaces the previously pending real-game validation;
+it does not claim the separate two-attempt diagnostic sequence was followed. That
+[accuracy-star test](docs/accuracy-stars-test.md) remains available for targeted reproduction.
+No native rebuild
+or deployment is needed. Fixtures/screenshots/logs are ignored under `build/accuracy-stars/`.
+No commit was performed.

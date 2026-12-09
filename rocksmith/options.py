@@ -7,6 +7,7 @@ from Options import Choice, OptionSet, PerGameCommonOptions, Range
 
 from .locations import MAX_SONG_CHECKS
 from .policies import PATHS, VARIANTS, validate_selection
+from .accuracy import MAX_STARS
 
 
 class SongCheckCount(Range):
@@ -47,6 +48,40 @@ class GoalSongCount(Range):
     range_start = 1
     range_end = MAX_SONG_CHECKS
     default = 5
+
+
+class AccuracyStars(Range):
+    """Accuracy checks per assigned song. Zero disables them. Goals still require completion only.
+
+    Final eligible performances earn all reached tiers. Accuracy reflects judged notes
+    at the played difficulty; it does not require maximum difficulty.
+    """
+
+    display_name = 'Accuracy Stars'
+    range_start = 0
+    range_end = MAX_STARS
+    default = 0
+
+
+class AccuracyLowPercent(Range):
+    """Lowest star threshold. Intermediate tiers are evenly spaced to hundredths of a percent.
+
+    Must be below the high threshold for multiple stars; ignored for zero or one star.
+    """
+
+    display_name = 'Accuracy Low Percent'
+    range_start = 0
+    range_end = 100
+    default = 60
+
+
+class AccuracyHighPercent(Range):
+    """Highest star threshold, and the single threshold when Accuracy Stars is one."""
+
+    display_name = 'Accuracy High Percent'
+    range_start = 0
+    range_end = 100
+    default = 90
 
 
 class TuningFilter(Choice):
@@ -139,6 +174,9 @@ class RocksmithOptions(PerGameCommonOptions):
     starting_song_count: StartingSongCount
     goal: Goal
     goal_song_count: GoalSongCount
+    accuracy_stars: AccuracyStars
+    accuracy_low_percent: AccuracyLowPercent
+    accuracy_high_percent: AccuracyHighPercent
     tuning_filter: TuningFilter
     allowed_paths: AllowedPaths
     allowed_variants: AllowedVariants

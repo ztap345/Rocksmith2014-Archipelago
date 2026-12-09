@@ -7,6 +7,10 @@ Rocksmith 2014:
   goal: all_songs
   # For goal: random_subset, choose a count no larger than song_check_count.
   goal_song_count: 5
+  # 0 disables accuracy checks; 1–5 stars per song. Goals still require completion only.
+  accuracy_stars: 0
+  accuracy_low_percent: 60
+  accuracy_high_percent: 90
   # all, standard_only, or standard_and_drop_only (includes shifted families).
   tuning_filter: all
   # To force primary Lead only: allowed_paths: [lead], allowed_variants: [primary].

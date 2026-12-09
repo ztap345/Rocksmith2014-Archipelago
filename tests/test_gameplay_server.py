@@ -22,9 +22,12 @@ class Bridge:
         self.latest = snapshot()
         self.last_event = self.acknowledged = 0
         self.acks = []
+        self.replay = []
+        self.writers = set()
 
     async def connection(self, reader, writer):
         tasks = []
+        self.writers.add(writer)
         try:
             client_hello = json.loads(await reader.readline())
             if client_hello.get("type") != "hello":
@@ -33,6 +36,9 @@ class Bridge:
                              acknowledged_through=self.acknowledged)
             for message in (greeting, self.latest):
                 writer.write(json.dumps(message).encode() + b"\n")
+            for message in self.replay:
+                if message['event_id'] > self.acknowledged:
+                    writer.write(json.dumps(message).encode() + b'\n')
             await writer.drain()
             outbound = asyncio.create_task(self.queue.get())
             inbound = asyncio.create_task(reader.readline())
@@ -54,6 +60,7 @@ class Bridge:
                     outbound = asyncio.create_task(self.queue.get())
                 tasks = [outbound, inbound]
         finally:
+            self.writers.discard(writer)
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

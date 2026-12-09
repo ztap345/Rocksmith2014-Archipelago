@@ -65,7 +65,7 @@ class WorldTests(unittest.TestCase):
         self.assertTrue(mw.fulfills_accessibility())
 
     def test_fixed_ids_and_no_loaded_world_collisions(self):
-        self.assertEqual(len(set(LOCATION_NAME_TO_ID.values())), 51)
+        self.assertEqual(len(set(LOCATION_NAME_TO_ID.values())), 301)
         for game, world in AutoWorldRegister.world_types.items():
             if game == RocksmithWorld.game:
                 continue

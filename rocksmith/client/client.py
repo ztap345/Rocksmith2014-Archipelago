@@ -19,13 +19,14 @@ from ..items import GAME, ITEM_NAME_TO_ID
 from ..locations import LOCATION_NAME_TO_ID, MAX_SONG_CHECKS
 from ..policies import arrangement_filters
 from ..progression import unlocked_locations, validate_progression, song_unlock_name
+from ..accuracy import validate_accuracy, star_checks, unlocked_checks, percent_text
 
 logger = logging.getLogger("Client")
 
 
 def validate_slot_data(data: object) -> dict:
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2, 3, 4):
-        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–4.")
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2, 3, 4, 5):
+        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–5.")
     arrangement_filters(data)
     policy = data.get("tuning_filter", "all" if data["schema_version"] == 1 else None)
     if not isinstance(policy, str) or policy not in TUNING_FILTERS:
@@ -48,6 +49,7 @@ def validate_slot_data(data: object) -> dict:
             or data.get("rr_invalidates_attempt") is not True):
         raise ValueError("Slot data has an incompatible goal or Riff Repeater policy.")
     validate_progression(data)
+    validate_accuracy(data)
     for field in ("excluded_song_keys", "excluded_arrangement_ids"):
         values = data.get(field)
         if not isinstance(values, list) or any(not isinstance(value, str) or not value or value.strip() != value
@@ -447,6 +449,10 @@ class RocksmithContext(CommonContext):
             if self.slot_data["schema_version"] >= 4:
                 index = self.slot_data['checks'].index(check) + 1
                 lines.append("Access item: " + (song_unlock_name(index) if check['required_item_id'] is not None else "Starting song"))
+            for tier, star in enumerate(star_checks(self.slot_data, self.slot_data['checks'].index(check) + 1), 1):
+                status = ('Completed' if star['location_id'] in self.checked_locations else
+                          'Pending AP confirmation' if star['location_id'] in pending else 'Not completed')
+                lines.append(f"Accuracy Star {tier}: {percent_text(star['threshold_bps'])} — {status}")
         return "\n".join(lines)
 
     @property
@@ -469,6 +475,10 @@ class RocksmithContext(CommonContext):
             return None
         return len(self.unlocked_song_locations)
 
+    @property
+    def unlocked_check_locations(self):
+        return unlocked_checks(self.slot_data, self.unlocked_song_locations) if self.slot_data else set()
+
     def status_text(self):
         if self.slot is None:
             if self.input_requests:
@@ -481,6 +491,8 @@ class RocksmithContext(CommonContext):
                  if self.items_synced else "Synchronizing received-item history…")
         locations = {check['location_id'] for check in self.slot_data['checks']}
         cleared = len(locations & self.checked_locations)
+        stars = {star['location_id'] for index in range(1, count + 1) for star in star_checks(self.slot_data, index)}
+        star_text = f'Accuracy stars: {len(stars & self.checked_locations)}/{len(stars)}\n' if stars else ''
         goals = set(self.slot_data.get('goal_locations', []))
         goal_text = (f"Goal songs completed: {len(goals & self.checked_locations)}/{len(goals)}"
                      if self.slot_data['schema_version'] >= 4 else "")
@@ -490,7 +502,8 @@ class RocksmithContext(CommonContext):
             assignment += f" | {missing} unavailable locally" if missing else " | Catalog verified"
         return (f"Connected as {self.auth} | Seed: {self.server_seed_name}\n"
                 f"Slot data: schema {self.slot_data['schema_version']} | {items}\n"
-                f"AP checks completed: {cleared}/{count}\n"
+                f"{'Song completion checks' if stars else 'AP checks completed'}: {cleared}/{count}\n"
+                + star_text
                 + (goal_text + "\n" if goal_text else "")
                 + f"Assignment: {assignment}"
                 + (f" | {self.mapping_hash[:12]}" if self.mapping_hash else "")

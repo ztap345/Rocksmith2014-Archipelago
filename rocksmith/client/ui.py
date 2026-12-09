@@ -33,10 +33,10 @@ def aligned_label(text, **kwargs):
     return label
 
 
-def song_column(widget, index):
+def song_column(widget, index, star_count=0):
     widget.size_hint_x, width = COLUMNS[index]
     if width is not None:
-        widget.width = dp(width)
+        widget.width = dp(width + (28 * star_count if index == 4 else 0))
     return widget
 
 
@@ -69,12 +69,15 @@ class SongTableRow(ButtonBehavior, BoxLayout):
         title = f'[b]{escape_markup(row.title)}[/b]\n{escape_markup(row.artist)}'
         self.add_widget(song_column(aligned_label(title, markup=True, font_size=dp(14), color=text_color), 2))
         self.add_widget(song_column(aligned_label(row.arrangement, font_size=dp(13), color=text_color), 3))
-        completion = BoxLayout(padding=(dp(6), 0))
+        completion = BoxLayout(padding=(dp(6), 0), spacing=dp(4))
+        for star in row.stars:
+            color = ((0.60, 0.52, 0.31, 1) if locked else GOLD) if star.check != 'Not completed' else muted
+            completion.add_widget(self._icon('star' if star.check == 'Completed' else 'star-outline', color))
         completion.add_widget(self._icon('check-circle-outline' if row.check == 'Completed' else
                                         'clock-outline' if row.check == 'Pending AP confirmation' else 'circle-outline',
                                         (0.42, 0.62, 0.50, 1) if locked and row.check == 'Completed' else
                                         GREEN if row.check == 'Completed' else muted))
-        self.add_widget(song_column(completion, 4))
+        self.add_widget(song_column(completion, 4, len(row.stars)))
 
     def _background(self, *_):
         self.background.pos, self.background.size = self.pos, self.size
@@ -131,6 +134,7 @@ class RocksmithManager(GameManager):
         table = BoxLayout(orientation='vertical', size_hint_x=None)
         horizontal.bind(width=lambda _, width: setattr(table, 'width', max(dp(720), width)))
         header = BoxLayout(size_hint_y=None, height=dp(32))
+        self.song_header = header
         for index, text in enumerate(('', '', 'Song / Artist', 'Arrangement', '')):
             header.add_widget(song_column(aligned_label(text, bold=True, font_size=dp(14)), index))
         table.add_widget(header)
@@ -168,12 +172,15 @@ class RocksmithManager(GameManager):
         shown = visible_rows(rows, self.song_search.text, self.song_access.text, self.song_completion.text,
                              self.song_goal.text, self.song_sort.text)
         goals = [row for row in rows if row.goal == 'Goal song']
+        stars = [star for row in rows for star in row.stars]
+        self.song_header.children[0].width = dp(40 + 28 * (len(rows[0].stars) if rows else 0))
         self.song_summary.text = (f'Showing {len(shown)}/{len(rows)} songs  |  '
                                   f'Unlocked: {sum(row.access == "Unlocked" for row in rows)}/{len(rows)}  |  '
                                   f'Completed: {sum(row.check == "Completed" for row in rows)}/{len(rows)}'
+                                  + (f'  |  Stars: {sum(star.check == "Completed" for star in stars)}/{len(stars)}' if stars else '')
                                   + (f'  |  Goal: {sum(row.check == "Completed" for row in goals)}/{len(goals)}' if goals else ''))
         notice = self.ctx.mapping_error or (self.ctx.mapping_status if not rows else
-                  'Gold: goal · Purple: optional · Lock: access · Circle/check: completion. Select a row for details.')
+                  'Gold rows: goal · Purple rows: optional · Lock: access · Stars: accuracy · Check: completion. Select a row for details.')
         if rows and not self.ctx.assignment_ready:
             notice = 'Not ready: ' + (self.ctx.mapping_error or self.ctx.mapping_status) + ' Check Diagnostics for details.'
         if rows and not shown:

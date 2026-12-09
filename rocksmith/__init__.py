@@ -7,6 +7,7 @@ from .locations import LOCATION_NAME_TO_ID
 from .options import RocksmithOptions
 from . import components as components
 from .progression import SONG_UNLOCK_IDS, ENCORE_LOCATION_NAME, song_unlock_name
+from .accuracy import thresholds
 
 
 class RocksmithWorld(World):
@@ -28,6 +29,9 @@ class RocksmithWorld(World):
         if required > count:
             raise ValueError("Goal Song Count cannot exceed Song Check Count for Random Subset.")
         self.goal_songs = sorted(indices if required == count else self.random.sample(indices, required))
+        self.accuracy_thresholds = thresholds(self.options.accuracy_stars.value,
+                                             self.options.accuracy_low_percent.value,
+                                             self.options.accuracy_high_percent.value)
 
     def create_regions(self) -> None:
         regions.create_regions(self)
@@ -37,6 +41,8 @@ class RocksmithWorld(World):
         self.multiworld.itempool.extend(self.create_item(song_unlock_name(index))
                                        for index in range(1, count + 1) if index not in self.starting_songs)
         self.multiworld.itempool.extend(self.create_item("Practice Token") for _ in self.starting_songs)
+        self.multiworld.itempool.extend(self.create_item('Practice Token')
+                                       for _ in range(count * len(self.accuracy_thresholds)))
         self.multiworld.get_location(ENCORE_LOCATION_NAME, self.player).place_locked_item(
             self.create_item("Encore Clear"))
 
@@ -52,7 +58,8 @@ class RocksmithWorld(World):
     def fill_slot_data(self) -> dict:
         count = self.options.song_check_count.value
         return {
-            "schema_version": 4,
+            "schema_version": 5,
+            "accuracy_thresholds_bps": list(self.accuracy_thresholds),
             "goal_mode": self.options.goal.current_key,
             "goal_locations": [LOCATION_NAME_TO_ID[f"Song Check {index:02d}"] for index in self.goal_songs],
             "tuning_filter": self.options.tuning_filter.current_key,

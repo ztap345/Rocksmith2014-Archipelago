@@ -136,7 +136,7 @@ class TuningTests(unittest.TestCase):
             self.assertEqual(option.current_key,policy)
             world=setup_multiworld(RocksmithWorld,seed=12345,options={'tuning_filter':policy}).worlds[1]
             data=world.fill_slot_data()
-            self.assertEqual(data['schema_version'],4)
+            self.assertEqual(data['schema_version'],5)
             self.assertEqual(data['tuning_filter'],policy)
             self.assertEqual(validate_slot_data(data),data)
         with self.assertRaises(Exception):

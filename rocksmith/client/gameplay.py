@@ -10,6 +10,7 @@ import sqlite3
 from NetUtils import ClientStatus
 from websockets.exceptions import ConnectionClosed
 from ..items import ITEM_NAME_TO_ID
+from ..accuracy import final_accuracy, star_checks
 from .assignments import storage_key
 from .catalog import normalize_id
 from .telemetry import EventStore, run as receive_telemetry
@@ -55,7 +56,7 @@ class GameplayStore(EventStore):
 
     def __init__(self, path):
         super().__init__(path)
-        if self.connection.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
+        if self.connection.execute("PRAGMA user_version").fetchone()[0] not in (0, 1, 2):
             self.close()
             raise ValueError("Unsupported gameplay ledger schema; use a compatible client/store.")
         self.connection.executescript("""
@@ -69,7 +70,10 @@ class GameplayStore(EventStore):
             CREATE TABLE IF NOT EXISTS accepted_checks (
                 room TEXT NOT NULL, mapping TEXT NOT NULL, location INTEGER NOT NULL,
                 session TEXT NOT NULL, event INTEGER NOT NULL, PRIMARY KEY(room, mapping, location));
-            PRAGMA user_version=1;
+            CREATE TABLE IF NOT EXISTS accuracy_decisions (
+                session TEXT NOT NULL, event INTEGER NOT NULL, reason TEXT NOT NULL,
+                hits INTEGER, total INTEGER, PRIMARY KEY(session, event));
+            PRAGMA user_version=2;
         """)
 
     def claim(self, session, attempt):
@@ -126,14 +130,38 @@ class GameplayStore(EventStore):
             return existing[0], existing[1], False
         claim = self.claim(session, data.get("attempt_id")) if positive(data.get("attempt_id")) else None
         reason, location = _completion_decision(claim, data)
+        awards = set()
+        accuracy = None
+        if location is not None:
+            row = next(row for row in json.loads(claim['allowed']) if row['location_id'] == location)
+            if row.get('completion_pending', True):
+                awards.add(location)
+            stars = row.get('accuracy_stars', [])
+            if stars:
+                accuracy = final_accuracy(data)
+                _, hits, total = accuracy
+                if hits is not None:
+                    awards.update(star['location_id'] for star in stars
+                                  if hits * 10000 >= total * star['threshold_bps'])
         with self.connection:
             self.connection.execute("INSERT INTO completion_decisions VALUES (?,?,?,?,?,?)",
                                     (session, event, reason, claim["room"] if claim else None,
                                      claim["mapping"] if claim else None, location))
-            if location is not None:
+            if accuracy is not None:
+                self.connection.execute('INSERT INTO accuracy_decisions VALUES (?,?,?,?,?)',
+                                        (session, event, *accuracy))
+            for award in sorted(awards):
                 self.connection.execute("INSERT OR IGNORE INTO accepted_checks VALUES (?,?,?,?,?)",
-                                        (claim["room"], claim["mapping"], location, session, event))
+                                        (claim["room"], claim["mapping"], award, session, event))
         return reason, location, True
+
+    def result_checks(self, session, event):
+        return {row[0] for row in self.connection.execute(
+            'SELECT location FROM accepted_checks WHERE session=? AND event=?', (session, event))}
+
+    def accuracy_decision(self, session, event):
+        return self.connection.execute('SELECT reason,hits,total FROM accuracy_decisions WHERE session=? AND event=?',
+                                       (session, event)).fetchone()
 
     def checks(self, scope):
         return {row[0] for row in self.connection.execute(
@@ -222,12 +250,14 @@ class GameplayRuntime:
         # Do not change the room's persisted arrangement mapping or its fingerprint.
         allowed = []
         unlocked = ctx.unlocked_song_locations
-        for row in ctx.mapping["assignments"]:
-            if (row["location_id"] not in ctx.checked_locations
-                    and row["location_id"] in unlocked):
+        for index, row in enumerate(ctx.mapping['assignments'], 1):
+            stars = [star for star in star_checks(ctx.slot_data, index) if star['location_id'] not in ctx.checked_locations]
+            completion_pending = row['location_id'] not in ctx.checked_locations
+            if (completion_pending or stars) and row['location_id'] in unlocked:
                 resolution = ctx.catalog.resolve(row["persistent_id"])
                 duration = resolution.matches[0].song_length_s if resolution.status == "resolved" else None
-                allowed.append({**row, "song_length_s": duration})
+                allowed.append({**row, 'song_length_s': duration, 'completion_pending': completion_pending,
+                                'accuracy_stars': stars})
         return scope, allowed
 
     def ap_connected(self):
@@ -257,6 +287,12 @@ class GameplayRuntime:
             if new:
                 self.last_decision = (f"Completion stored for AP check {location}" if location is not None
                                       else f"Completion ignored: {reason}")
+                accuracy = self.store.accuracy_decision(message['session_id'], message['event_id'])
+                if accuracy is not None:
+                    status, hits, total = accuracy
+                    value = f'{100 * hits / total:.2f}% ({hits}/{total} judged notes)' if hits is not None else f'unavailable ({status})'
+                    count = len(self.store.result_checks(message['session_id'], message['event_id']))
+                    self.last_decision = f'Eligible completion; accuracy {value}; {count} new AP checks stored'
                 logger.info(self.last_decision)
             self.wakeup.set()
         elif message["type"] == "gap":
@@ -283,7 +319,7 @@ class GameplayRuntime:
         if not ctx.assignment_ready:
             return
         pending = self.pending_checks()
-        allowed = ctx.unlocked_song_locations
+        allowed = ctx.unlocked_check_locations
         sent = await ctx.check_locations(pending & allowed)
         if sent:
             logger.info("Sent AP location checks: %s", sorted(sent))
