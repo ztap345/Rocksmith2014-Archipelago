@@ -43,8 +43,32 @@ def validate_progression(data):
     if (not isinstance(goals, list) or not goals or any(type(value) is not int for value in goals)
             or len(set(goals)) != len(goals) or not set(goals) <= locations):
         raise ValueError("Invalid goal-song set.")
-    mode = data.get("goal_mode")
-    if mode not in ("all_songs", "random_subset") or (mode == "all_songs" and set(goals) != locations):
-        raise ValueError("Invalid goal mode or all-songs goal set.")
+    if data['schema_version'] >= 6:
+        count = data.get('goal_song_count')
+        if type(count) is not int or count != len(goals) or 'goal_mode' in data:
+            raise ValueError('Invalid goal-song count or obsolete goal mode in slot data.')
+        if type(data.get('goal_requires_all_accuracy_stars')) is not bool:
+            raise ValueError('Invalid accuracy-star goal requirement in slot data.')
+    else:
+        mode = data.get("goal_mode")
+        if mode not in ("all_songs", "random_subset") or (mode == "all_songs" and set(goals) != locations):
+            raise ValueError("Invalid goal mode or all-songs goal set.")
+        if 'goal_song_count' in data or 'goal_requires_all_accuracy_stars' in data:
+            raise ValueError('Goal configuration requires slot-data schema 6.')
     if type(data.get("goal_location_id")) is not int or data["goal_location_id"] != ENCORE_LOCATION_ID:
         raise ValueError("Invalid encore location.")
+
+
+def goal_checks(data, location=None):
+    """Required AP-confirmed checks, optionally for one goal song. Old rooms stay completion-only."""
+    from .accuracy import star_checks
+
+    goals = set(data.get('goal_locations', []))
+    if location is not None:
+        goals &= {location}
+    result = set(goals)
+    if data['schema_version'] >= 6 and data['goal_requires_all_accuracy_stars']:
+        for index, check in enumerate(data['checks'], 1):
+            if check['location_id'] in goals:
+                result.update(star['location_id'] for star in star_checks(data, index))
+    return result

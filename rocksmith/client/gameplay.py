@@ -11,6 +11,7 @@ from NetUtils import ClientStatus
 from websockets.exceptions import ConnectionClosed
 from ..items import ITEM_NAME_TO_ID
 from ..accuracy import final_accuracy, star_checks
+from ..progression import goal_checks
 from .assignments import storage_key
 from .catalog import normalize_id
 from .telemetry import EventStore, run as receive_telemetry
@@ -324,7 +325,7 @@ class GameplayRuntime:
         if sent:
             logger.info("Sent AP location checks: %s", sorted(sent))
         goal = ctx.slot_data["goal_location_id"]
-        required = set(ctx.slot_data.get("goal_locations", []))
+        required = goal_checks(ctx.slot_data)
         if ctx.slot_data['schema_version'] >= 4 and required <= ctx.checked_locations and goal not in ctx.checked_locations:
             await ctx.check_locations({goal})
         if (goal in ctx.checked_locations and any(item.item == ITEM_NAME_TO_ID["Encore Clear"] for item in ctx.items_received)

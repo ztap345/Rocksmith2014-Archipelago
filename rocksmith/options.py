@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import re
 
-from Options import Choice, OptionSet, PerGameCommonOptions, Range
+from Options import Choice, OptionSet, PerGameCommonOptions, Range, Toggle
 
 from .locations import MAX_SONG_CHECKS
 from .policies import PATHS, VARIANTS, validate_selection
@@ -28,30 +28,32 @@ class StartingSongCount(Range):
     default = 2
 
 
-class Goal(Choice):
-    """Complete all assigned song checks, or a specific random set revealed from the start.
+class GoalSongCount(Range):
+    """Number of fixed random goal songs, revealed from the start. Zero means all songs.
 
-    AP-completed checks count, including server collection. The target set is fixed
-    for the generated room. This is not an 'any N songs' goal.
+    A positive count must not exceed Song Check Count. Equal counts also mean all songs.
+    AP-confirmed checks count, including server collection; this is not 'any N songs'.
     """
 
-    display_name = "Goal"
-    option_all_songs = 0
-    option_random_subset = 1
+    display_name = "Goal Song Count"
+    range_start = 0
+    range_end = MAX_SONG_CHECKS
     default = 0
 
 
-class GoalSongCount(Range):
-    """Required songs for Random Subset. Must not exceed Song Check Count; ignored for All Songs."""
+class GoalRequiresAllAccuracyStars(Toggle):
+    """Require completion and every configured accuracy star on each goal song.
 
-    display_name = "Goal Song Count"
-    range_start = 1
-    range_end = MAX_SONG_CHECKS
-    default = 5
+    The highest configured threshold need not be 100%. With accuracy stars disabled,
+    goals require completion only. Optional songs' stars never gate the goal.
+    AP-confirmed star checks count, including server collection.
+    """
+
+    display_name = "Goal Requires All Accuracy Stars"
 
 
 class AccuracyStars(Range):
-    """Accuracy checks per assigned song. Zero disables them. Goals still require completion only.
+    """Accuracy checks per assigned song. Zero disables them.
 
     Final eligible performances earn all reached tiers. Accuracy reflects judged notes
     at the played difficulty; it does not require maximum difficulty.
@@ -172,8 +174,8 @@ class ExcludedArrangementIds(OptionSet):
 class RocksmithOptions(PerGameCommonOptions):
     song_check_count: SongCheckCount
     starting_song_count: StartingSongCount
-    goal: Goal
     goal_song_count: GoalSongCount
+    goal_requires_all_accuracy_stars: GoalRequiresAllAccuracyStars
     accuracy_stars: AccuracyStars
     accuracy_low_percent: AccuracyLowPercent
     accuracy_high_percent: AccuracyHighPercent

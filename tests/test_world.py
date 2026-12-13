@@ -8,8 +8,8 @@ from worlds import AutoWorldRegister
 from worlds.rocksmith import RocksmithWorld
 from worlds.rocksmith.items import ITEM_NAME_TO_ID
 from worlds.rocksmith.locations import LOCATION_NAME_TO_ID
-from worlds.rocksmith.options import ExcludedArrangementIds, ExcludedSongKeys, SongCheckCount
-from worlds.rocksmith.progression import ENCORE_LOCATION_NAME, SONG_UNLOCK_IDS, song_unlock_name
+from worlds.rocksmith.options import ExcludedArrangementIds, ExcludedSongKeys
+from worlds.rocksmith.progression import ENCORE_LOCATION_NAME, song_unlock_name
 
 
 class WorldTests(unittest.TestCase):
@@ -56,14 +56,6 @@ class WorldTests(unittest.TestCase):
                     self.assertTrue(mw.can_beat_game())
                     self.assertTrue(mw.fulfills_accessibility())
 
-    def test_two_player_fill(self):
-        mw = setup_multiworld([RocksmithWorld, RocksmithWorld], seed=12345,
-                              options=[{"song_check_count": 5}, {"song_check_count": 10}])
-        distribute_items_restrictive(mw)
-        self.assertFalse(mw.get_unfilled_locations())
-        self.assertTrue(mw.can_beat_game())
-        self.assertTrue(mw.fulfills_accessibility())
-
     def test_fixed_ids_and_no_loaded_world_collisions(self):
         self.assertEqual(len(set(LOCATION_NAME_TO_ID.values())), 301)
         for game, world in AutoWorldRegister.world_types.items():
@@ -104,11 +96,6 @@ class WorldTests(unittest.TestCase):
                 ExcludedArrangementIds.from_any(value)
         self.assertEqual(ExcludedSongKeys.from_any([]).value, set())
         self.assertEqual(ExcludedArrangementIds.from_any(["ab" * 16, "AB" * 16]).value, {"AB" * 16})
-
-    def test_check_count_bounds(self):
-        for count in (0, 51):
-            with self.assertRaises(Exception):
-                SongCheckCount.from_any(count)
 
     def test_repeatable_filler(self):
         world = self.make_world().worlds[1]

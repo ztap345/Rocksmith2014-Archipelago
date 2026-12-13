@@ -50,23 +50,31 @@ Receiving that item opens only Song Check 07, independent of other unlocks. The 
 tab identifies the locally assigned artist/title/arrangement for each numbered item.
 Global AP item names remain numbered because assignment happens after generation.
 
-`goal: all_songs` requires all assigned song checks. `goal: random_subset` requires
-the specific random set selected at generation, with size `goal_song_count` (default 5,
-must not exceed the song count). Required and optional songs are labelled in the client;
-the set persists with the room. Both modes count AP-confirmed checks, including server
-collection. They do not require a separate personal-play record.
+`goal_song_count: 0` (default) requires all assigned songs. A positive count selects that
+many specific random goal songs at generation; equal song/goal counts also mean all songs.
+Counts above `song_check_count` fail generation. The set is revealed in the client and
+persists with the room; this is not an "any N songs" goal. The separate `goal` YAML option
+has been removed: replace `goal: all_songs` with `goal_song_count: 0`, or remove
+`goal: random_subset` and retain its positive count when updating older YAML files.
+
+`goal_requires_all_accuracy_stars: false` (default) requires completion only. Set it to
+`true` to require completion and every configured accuracy star on each goal song.
+Optional songs' stars do not gate the goal. With stars disabled it remains completion-only.
+All configured stars means the highest configured threshold, not necessarily 100%.
+Both completion and star requirements count AP-confirmed checks, including server
+collection; they do not require a separate personal-play record.
 
 After the required checks are confirmed, the client clears the separate `Encore`
 location. Its fixed `Encore Clear` item permits goal reporting. Each song check contains
 a randomized item; the pool has one unique unlock per locked song and one `Practice
 Token` filler per starting song. This keeps N song checks plus Encore balanced. Accuracy
 stars add one location per tier per song and the same number of Practice Tokens to the
-shuffled pool. They do not add song assignments or change goal requirements.
+shuffled pool. They do not add song assignments; their goal requirement is opt-in.
 
 Logical access is enforced by the client; this prototype does not hide songs inside
 Rocksmith. Completion requires an eligible observed attempt reaching results, with Riff
 Repeater invalidating that attempt. Configurable final-accuracy stars are optional.
-Runtime checks, any/all arrangement requirements, mastery and score checks remain deferred.
+Runtime checks, additional arrangement access, mastery and score checks remain deferred.
 
 Locations have stable IDs independent of the installed library. The experimental item
 IDs include `0x52530000`–`0x52530002` and song keys `0x52530201`–`0x52530232`;
@@ -158,7 +166,9 @@ py -3.13 -m unittest discover -s tools/tests -v
 2. Improve Songs/Catalog usability before player-facing distribution; validate clean setup,
    hosted rooms and update/rollback behavior.
 3. Configurable accuracy stars passed the live-run test. Continue instrument/arrangement
-   requirements and the planned YAML pass. Runtime checks remain deferred.
+   requirements and the planned YAML pass. The new
+   [goal configuration](docs/goal-configuration-test.md) also passed its real-game test.
+   Runtime checks remain deferred.
 4. Deferred: automatic install discovery, incremental archive caching and GitHub Actions
    using the pinned development dependency. Existing completion/mixed-game tests, catalog
    controls and launcher telemetry controls are already implemented and runtime-verified.
@@ -167,12 +177,6 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 These are design proposals, not implemented options:
 
-- **Accuracy-star goal requirement:** optionally require all configured accuracy stars
-  on designated goal songs. Currently goals require completion only. Requiring all stars
-  means meeting the highest configured threshold, not necessarily 100% accuracy.
-- **One goal-song count:** consider replacing the separate all-songs/random-subset modes
-  with a count. A count equal to the song count means all songs; a smaller count selects
-  a fixed random subset. Defaults and compatibility remain to design.
 - **DeathLink / death-run attempt invalidation:** a received player-death event should
   invalidate the current attempt, preventing that attempt from awarding completion or
   accuracy checks. A fresh attempt would be needed. Death-event sources, timing/races,
@@ -190,20 +194,22 @@ These are design proposals, not implemented options:
   removing items without balancing the location count. Per-song progressive challenge
   access is a candidate, with the explicit tradeoff of delaying higher-star eligibility
   and potentially requiring replays; it is not an agreed progression change.
-- **Alternative arrangements:** consider allowing an eligible rhythm, bass or alternate
-  arrangement to satisfy the same song's completion and accuracy checks, so players can
-  choose an easier part. Currently each numbered song has one fixed assigned arrangement;
-  another part does not satisfy it. Additional arrangement unlocks could expand the set
-  of accepted parts without requiring every part, while an all-arrangements requirement
-  remains a separate idea. Allowed paths/variants, assignment persistence, accuracy
-  semantics and generation logic need agreement before implementation.
+- **Alternative arrangements:** start with one or more chosen primary arrangements,
+  then unlock additional eligible parts as alternatives for the same song's completion
+  and accuracy checks. For example, an unlocked Rhythm or Bass part could provide an
+  easier route than Lead. Completing any accepted, unlocked part would count; playing
+  every arrangement would not be required. The all-arrangements completion goal was
+  withdrawn on December 13, 2026. Currently each numbered song still has one fixed
+  assigned arrangement; other parts do not satisfy it. Initial selection, allowed
+  paths/variants, unlock items, assignment persistence, accuracy semantics and generation
+  logic need agreement before implementation.
 
 Any future arrangement access would initially govern AP check eligibility in the client;
 it would not hide or block arrangements in Rocksmith's menus.
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.5.0** now contains both the generation world and
+`dist/rocksmith.apworld` version **0.6.0** contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1335,7 +1341,8 @@ up to hundredths of a percent. Three stars at 60/90 give 60%, 75%, 90%.
 Each tier is an AP location such as `Song 02 — Accuracy Star 3`, with a stable ID independent
 of thresholds. All tiers use the song's existing assigned arrangement and unlock item.
 They add shuffled item locations, balanced by extra Practice Tokens in the pool, without
-adding assigned songs or unlock items. Configurations are fixed in schema-5 slot data.
+adding assigned songs or unlock items. Configurations are fixed in slot data (introduced
+in schema 5; new version-0.6.0 rooms use schema 6).
 Existing schema-1–4 rooms keep their behavior and do not gain stars.
 
 Only eligible completed attempts are evaluated. The client checks native accuracy
@@ -1348,7 +1355,8 @@ mastery or historical best.
 Songs remain replayable while any base/star checks are outstanding. Accuracy stars sit
 immediately before the right-hand completion checkmark; details and `/songs` show targets
 and statuses. Incomplete/Completed filters consider all enabled checks on the row; Ready
-first includes replays with remaining stars. Goals still use only completion locations.
+first includes replays with remaining stars. Goals use completion locations by default;
+version 0.6.0 can additionally require all stars on designated goal songs.
 Standard AP auto-release/collection may clear optional stars after goal; filled icons
 mean AP clearance, as with the completion indicator.
 
@@ -1371,3 +1379,50 @@ it does not claim the separate two-attempt diagnostic sequence was followed. Tha
 No native rebuild
 or deployment is needed. Fixtures/screenshots/logs are ignored under `build/accuracy-stars/`.
 No commit was performed.
+
+## Count-based goals and accuracy-star requirements
+
+Version **0.6.0** generates schema-6 rooms with one `goal_song_count` option and the
+opt-in `goal_requires_all_accuracy_stars` flag. Zero means all songs; a positive count
+selects a fixed random set and must not exceed the song count. The wire count is resolved
+to the actual number of required songs. The old `goal_mode` field is absent in new rooms.
+
+Encore and goal reporting wait for completion plus every configured star on goal songs
+when enabled. The Songs summary and Diagnostics show the effective requirement, and goal
+song progress includes stars when required, even if a base completion icon is already filled.
+Disabled stars fall back to completion-only goals. AP-confirmed clearance counts even
+without a personal gameplay receipt; receiving Encore Clear alone cannot bypass the checks.
+The default remains completion-only. No song access, item-pool, accuracy-award or native
+telemetry behavior changed.
+
+Existing schema-1–5 rooms retain their original goal rules, star definitions and assignment
+mapping. Older clients cannot join schema-6 rooms; update the APWorld before testing a newly
+generated room. Existing YAML files need the obsolete `goal` field removed as described
+above. The native DLL and durable gameplay-ledger schema are unchanged.
+
+The stock-AP-generated room and full manual sequence are documented in
+[the goal configuration test](docs/goal-configuration-test.md).
+
+**Runtime-verified, tester-confirmed — December 13, 2026:** the developer reported
+following the complete sequence exactly. Completion-only and star-required goals,
+partial-star reconnect, replay for the remaining stars, and server-restart recovery
+all worked. Rocksmith, the client, server and launcher were closed afterwards. This
+closes the real-game validation gate for this increment; confirmation is attributed
+to the tester, without claiming a separate log/ledger audit.
+
+**Local runtime-verified — December 13, 2026:** all **230 packaged tests passed**,
+including the nine existing Release TCP bridge tests. Coverage includes zero/equal/subset
+counts, bounds, disabled-star fallback, every required tier, optional-song exclusion,
+multiplayer fill/accessibility, AP collection, early Encore item/location rejection,
+partial-star replay, reconnect and schema-4/5 goal compatibility. GUI/AP/TCP tests with
+simulated counters passed in development AP and isolated frozen stock AP 0.6.8, including
+partial/final goal progress and narrow layout. Stock AP 0.6.8 generated the two-slot room.
+Evidence is ignored under `build/goal-configuration/` and `build/goal-tests-final.txt`.
+
+**Test audit — December 13, 2026:** removed four redundant/framework-only tests while
+retaining multiplayer fill, filtered/insufficient-catalog rejection and server recovery
+coverage. Moved star-display assertions into the Songs presentation tests, removed an
+unrelated-file fixture and tightened schema-4 accuracy rejection to check the intended
+error. All **226 remaining packaged tests passed**, including all nine Release bridge
+tests (`build/test-audit-final.txt`). Compatibility and planned-feature coverage were
+retained; production code and the tested APWorld binary were unchanged by this cleanup.

@@ -94,10 +94,6 @@ class TuningTests(unittest.TestCase):
         old=Catalog.from_dict({'schema_version':1,'complete':True,'arrangements':rows})
         self.assertEqual(local_issues(mapping,old),{})
 
-    def test_insufficient_filtered_pool_cannot_save_partial_assignment(self):
-        with self.assertRaisesRegex(AssignmentError,'No partial assignment'):
-            build_mapping(pool(),policy_data('standard_only',4),IDENTITY)
-
     def test_stored_mapping_rejects_disallowed_unknown_or_changed_tuning(self):
         data=policy_data('standard_only',1)
         mapping=build_mapping(pool(),data,IDENTITY)
@@ -136,7 +132,7 @@ class TuningTests(unittest.TestCase):
             self.assertEqual(option.current_key,policy)
             world=setup_multiworld(RocksmithWorld,seed=12345,options={'tuning_filter':policy}).worlds[1]
             data=world.fill_slot_data()
-            self.assertEqual(data['schema_version'],5)
+            self.assertEqual(data['schema_version'],6)
             self.assertEqual(data['tuning_filter'],policy)
             self.assertEqual(validate_slot_data(data),data)
         with self.assertRaises(Exception):

@@ -128,7 +128,7 @@ class RocksmithManager(GameManager):
         reset.bind(on_release=self._reset_song_filters)
         filters.add_widget(reset)
         content.add_widget(filters)
-        self.song_summary = aligned_label('', size_hint_y=None, height=dp(30), font_size=dp(13))
+        self.song_summary = aligned_label('', size_hint_y=None, height=dp(48), font_size=dp(13))
         self.song_notice = aligned_label('', size_hint_y=None, height=dp(44), font_size=dp(13))
         horizontal = ScrollView(do_scroll_y=False, bar_width=dp(8))
         table = BoxLayout(orientation='vertical', size_hint_x=None)
@@ -178,7 +178,8 @@ class RocksmithManager(GameManager):
                                   f'Unlocked: {sum(row.access == "Unlocked" for row in rows)}/{len(rows)}  |  '
                                   f'Completed: {sum(row.check == "Completed" for row in rows)}/{len(rows)}'
                                   + (f'  |  Stars: {sum(star.check == "Completed" for star in stars)}/{len(stars)}' if stars else '')
-                                  + (f'  |  Goal: {sum(row.check == "Completed" for row in goals)}/{len(goals)}' if goals else ''))
+                                  + (f'  |  Goal: {len(self.ctx.completed_goal_songs)}/{len(goals)}'
+                                     f'\nGoal requirement: {self.ctx.goal_requirement_text}' if goals else ''))
         notice = self.ctx.mapping_error or (self.ctx.mapping_status if not rows else
                   'Gold rows: goal · Purple rows: optional · Lock: access · Stars: accuracy · Check: completion. Select a row for details.')
         if rows and not self.ctx.assignment_ready:

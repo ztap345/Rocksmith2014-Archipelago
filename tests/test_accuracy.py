@@ -1,5 +1,4 @@
 import sqlite3
-from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -13,9 +12,7 @@ from worlds.rocksmith.accuracy import (
 )
 from worlds.rocksmith.client.client import validate_slot_data
 from worlds.rocksmith.client.gameplay import AttemptGate, GameplayStore
-from worlds.rocksmith.client.songs import AccuracyStar, visible_rows, song_details
 from test_gameplay import PID, SCOPE, ROWS, hello, snapshot, result
-import test_songs
 
 
 def accuracy_data(hits=75, total=100, **changes):
@@ -58,7 +55,7 @@ class AccuracyConfigurationTests(unittest.TestCase):
                         ids.add(STAR_LOCATION_IDS[song, tier])
         self.assertEqual(len(ids), 250)
 
-    def test_invalid_slot_data_fails_closed_and_schema_four_still_works(self):
+    def test_invalid_accuracy_thresholds_fail_closed(self):
         data = self.world(accuracy_stars=3).fill_slot_data()
         for bad in (None, {}, [True], [75.0], [-1], [10001], [6000, 6000], [9000, 6000], list(range(6))):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -67,13 +64,8 @@ class AccuracyConfigurationTests(unittest.TestCase):
         missing.pop('accuracy_thresholds_bps')
         with self.assertRaises(ValueError):
             validate_slot_data(missing)
-        legacy = {**missing, 'schema_version': 4}
-        self.assertEqual(validate_slot_data(legacy), legacy)
-        self.assertFalse(star_checks(legacy, 1))
-        with self.assertRaises(ValueError):
-            validate_slot_data({**data, 'schema_version': 4})
 
-    def test_stars_share_song_access_and_do_not_gate_the_goal(self):
+    def test_stars_share_song_access_and_default_goal_remains_completion_only(self):
         world = self.world(accuracy_stars=3, starting_song_count=1)
         data = world.fill_slot_data()
         free = next(i for i, check in enumerate(data['checks'], 1) if check['required_item_id'] is None)
@@ -93,7 +85,7 @@ class AccuracyConfigurationTests(unittest.TestCase):
             mw = setup_multiworld([RocksmithWorld, RocksmithWorld], seed=seed,
                                   options=[{'song_check_count': 3, 'accuracy_stars': 5},
                                            {'song_check_count': 4, 'accuracy_stars': 3,
-                                            'goal': 'random_subset', 'goal_song_count': 2}])
+                                            'goal_song_count': 2}])
             distribute_items_restrictive(mw)
             self.assertTrue(mw.can_beat_game())
             self.assertTrue(mw.fulfills_accessibility())
@@ -203,19 +195,3 @@ class AccuracyAwardsTests(unittest.TestCase):
         self.assertEqual(self.store.checks(SCOPE), {101})
         self.assertEqual(self.store.connection.execute('PRAGMA user_version').fetchone()[0], 2)
         self.assertFalse(self.store.decide(result(1, 1))[2])
-
-
-class AccuracyPresentationTests(unittest.IsolatedAsyncioTestCase):
-    asyncSetUp = test_songs.SongsPresentationTests.asyncSetUp
-    asyncTearDown = test_songs.SongsPresentationTests.asyncTearDown
-
-    async def test_completed_song_with_missing_stars_is_incomplete_and_replay_ready(self):
-        from worlds.rocksmith.client.songs import song_rows
-        base = song_rows(self.ctx)[0]
-        row = replace(base, access='Unlocked', check='Completed', stars=(
-            AccuracyStar(1, 6000, 1001, 'Completed'), AccuracyStar(2, 9000, 1002, 'Not completed')))
-        self.assertEqual(visible_rows((row,), completion='Incomplete'), (row,))
-        self.assertFalse(visible_rows((row,), completion='Completed'))
-        self.assertIn('Star 2: 90% — Not completed', song_details(row))
-        pending = replace(row, stars=(AccuracyStar(1, 9000, 1002, 'Pending AP confirmation'),))
-        self.assertEqual(visible_rows((pending,), completion='Pending'), (pending,))

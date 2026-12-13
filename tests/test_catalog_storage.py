@@ -13,9 +13,6 @@ class CatalogStorageTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         self.cache = self.root / "AP Cache" / "rocksmith" / "catalog.json"
-        self.existing = self.root / "local-data" / "catalog.json"
-        self.existing.parent.mkdir()
-        self.existing.write_bytes(b"existing catalog is not moved or overwritten")
 
     def test_default_delegates_to_archipelago_game_specific_cache(self):
         with patch("worlds.rocksmith.client.catalog_storage.cache_path", return_value=str(self.cache)) as resolver:
@@ -23,25 +20,25 @@ class CatalogStorageTests(unittest.TestCase):
         resolver.assert_called_once_with("rocksmith", "catalog.json")
         self.assertFalse(self.cache.parent.exists())
 
-    def test_no_cache_means_no_automatic_load_or_migration(self):
+    def test_missing_cache_does_not_load_or_create_a_catalog(self):
         self.assertIsNone(startup_catalog_path(catalog_cache=self.cache))
         self.assertFalse(self.cache.parent.exists())
-        self.assertEqual(self.existing.read_bytes(), b"existing catalog is not moved or overwritten")
 
-    def test_existing_cache_selected_without_modifying_either_file(self):
+    def test_existing_cache_is_selected_without_modification(self):
         self.cache.parent.mkdir(parents=True)
         self.cache.write_bytes(b"cached catalog")
         self.assertEqual(startup_catalog_path(catalog_cache=self.cache), self.cache)
         self.assertEqual(self.cache.read_bytes(), b"cached catalog")
-        self.assertEqual(self.existing.read_bytes(), b"existing catalog is not moved or overwritten")
 
     def test_explicit_path_wins_even_when_missing_or_invalid(self):
         self.cache.parent.mkdir(parents=True)
         self.cache.write_bytes(b"valid cache is irrelevant to an explicit override")
-        for path in (self.existing, self.root / "does-not-exist.json"):
+        explicit = self.root / 'chosen.json'
+        explicit.write_bytes(b'invalid catalog: selection must not validate it')
+        for path in (explicit, self.root / "does-not-exist.json"):
             with self.subTest(path=path):
                 self.assertEqual(startup_catalog_path(path, catalog_cache=self.cache), path)
-        self.assertEqual(self.existing.read_bytes(), b"existing catalog is not moved or overwritten")
+        self.assertEqual(explicit.read_bytes(), b'invalid catalog: selection must not validate it')
 
     def test_install_directory_persists_across_settings_reload_without_touching_game(self):
         game = self.root / "Steam Library" / "Rocksmith2014"

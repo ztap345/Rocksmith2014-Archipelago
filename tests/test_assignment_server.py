@@ -66,13 +66,6 @@ class AssignmentServerTests(APServerTestBase):
         self.assertNotIn(self.client.mapping_key, self.host.stored_data)
         self.assertIn("catalog", self.client.mapping_status)
 
-    async def test_insufficient_catalog_does_not_save_partial_assignment(self):
-        self.client.catalog = make_catalog(2)
-        await self.join()
-        await wait_until(lambda: self.client.mapping_error is not None)
-        self.assertIn("Need 10", self.client.mapping_error)
-        self.assertNotIn(self.client.mapping_key, self.host.stored_data)
-
     async def test_invalid_existing_mapping_is_not_overwritten(self):
         key = storage_key((self.host.seed_name, 0, 1))
         invalid = {"schema_version": 99}

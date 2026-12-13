@@ -32,9 +32,9 @@ class ProgressionTests(unittest.TestCase):
         self.assertEqual([item.name for item in world.multiworld.itempool], ['Practice Token'])
 
     def test_random_subset_is_fixed_and_only_required_keys_gate_encore(self):
-        world = self.world(goal='random_subset', goal_song_count=2, starting_song_count=1)
+        world = self.world(goal_song_count=2, starting_song_count=1)
         data = world.fill_slot_data()
-        self.assertEqual(data, self.world(goal='random_subset', goal_song_count=2,
+        self.assertEqual(data, self.world(goal_song_count=2,
                                           starting_song_count=1).fill_slot_data())
         self.assertEqual(data, world.fill_slot_data())
         self.assertEqual(len(data['goal_locations']), 2)
@@ -48,13 +48,14 @@ class ProgressionTests(unittest.TestCase):
 
     def test_subset_bounds_and_fill(self):
         with self.assertRaisesRegex(ValueError, 'cannot exceed'):
-            self.world(goal='random_subset', goal_song_count=7)
+            self.world(goal_song_count=7)
         for seed in range(8):
             mw = setup_multiworld([RocksmithWorld, RocksmithWorld], seed=seed,
                                   options=[{'song_check_count': 6, 'starting_song_count': 1,
-                                            'goal': 'random_subset', 'goal_song_count': 2},
+                                            'goal_song_count': 2},
                                            {'song_check_count': 3, 'starting_song_count': 3}])
             distribute_items_restrictive(mw)
+            self.assertFalse(mw.get_unfilled_locations())
             self.assertTrue(mw.can_beat_game())
             self.assertTrue(mw.fulfills_accessibility())
 

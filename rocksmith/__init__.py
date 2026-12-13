@@ -25,9 +25,9 @@ class RocksmithWorld(World):
         count = self.options.song_check_count.value
         indices = list(range(1, count + 1))
         self.starting_songs = set(self.random.sample(indices, min(count, self.options.starting_song_count.value)))
-        required = count if self.options.goal.current_key == "all_songs" else self.options.goal_song_count.value
+        required = self.options.goal_song_count.value or count
         if required > count:
-            raise ValueError("Goal Song Count cannot exceed Song Check Count for Random Subset.")
+            raise ValueError("Goal Song Count cannot exceed Song Check Count.")
         self.goal_songs = sorted(indices if required == count else self.random.sample(indices, required))
         self.accuracy_thresholds = thresholds(self.options.accuracy_stars.value,
                                              self.options.accuracy_low_percent.value,
@@ -58,9 +58,10 @@ class RocksmithWorld(World):
     def fill_slot_data(self) -> dict:
         count = self.options.song_check_count.value
         return {
-            "schema_version": 5,
+            "schema_version": 6,
             "accuracy_thresholds_bps": list(self.accuracy_thresholds),
-            "goal_mode": self.options.goal.current_key,
+            "goal_song_count": len(self.goal_songs),
+            "goal_requires_all_accuracy_stars": bool(self.options.goal_requires_all_accuracy_stars.value),
             "goal_locations": [LOCATION_NAME_TO_ID[f"Song Check {index:02d}"] for index in self.goal_songs],
             "tuning_filter": self.options.tuning_filter.current_key,
             "allowed_paths": sorted(self.options.allowed_paths.value),

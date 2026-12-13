@@ -4,10 +4,11 @@ description: Generation-only Rocksmith prototype
 Rocksmith 2014:
   song_check_count: 10
   starting_song_count: 2
-  goal: all_songs
-  # For goal: random_subset, choose a count no larger than song_check_count.
-  goal_song_count: 5
-  # 0 disables accuracy checks; 1–5 stars per song. Goals still require completion only.
+  # 0 means all songs. A positive count selects a fixed random subset; cannot exceed song_check_count.
+  goal_song_count: 0
+  # Require completion plus every configured star on goal songs. No effect with stars disabled.
+  goal_requires_all_accuracy_stars: false
+  # 0 disables accuracy checks; 1–5 stars per song.
   accuracy_stars: 0
   accuracy_low_percent: 60
   accuracy_high_percent: 90

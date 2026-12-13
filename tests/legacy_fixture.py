@@ -9,7 +9,8 @@ from Utils import restricted_dumps, restricted_loads
 def linear_slot_data(data):
     data = deepcopy(data)
     data['schema_version'] = 3
-    for key in ('goal_mode', 'goal_locations', 'accuracy_thresholds_bps'):
+    for key in ('goal_mode', 'goal_locations', 'accuracy_thresholds_bps',
+                'goal_song_count', 'goal_requires_all_accuracy_stars'):
         data.pop(key, None)
     for index, check in enumerate(data['checks']):
         check.pop('required_item_id', None)

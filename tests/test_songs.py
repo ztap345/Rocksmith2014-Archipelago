@@ -8,7 +8,7 @@ from test.general import setup_multiworld
 from worlds.rocksmith import RocksmithWorld
 from worlds.rocksmith.client.assignments import build_mapping, digest
 from worlds.rocksmith.client.client import RocksmithContext
-from worlds.rocksmith.client.songs import song_rows, visible_rows, song_details
+from worlds.rocksmith.client.songs import AccuracyStar, song_rows, visible_rows, song_details
 from legacy_fixture import linear_slot_data
 from test_assignments import make_catalog
 
@@ -19,7 +19,7 @@ class SongsPresentationTests(unittest.IsolatedAsyncioTestCase):
         self.ctx.slot = 1
         self.ctx.slot_data = setup_multiworld(RocksmithWorld, seed=12358,
             options={'song_check_count': 4, 'starting_song_count': 1,
-                     'goal': 'random_subset', 'goal_song_count': 2}).worlds[1].fill_slot_data()
+                     'goal_song_count': 2}).worlds[1].fill_slot_data()
         self.ctx.mapping = build_mapping(self.ctx.catalog, self.ctx.slot_data, ('ui-test', 0, 1))
         self.ctx.mapping_hash = digest(self.ctx.mapping)
         self.ctx.mapping_confirmed = self.ctx.items_synced = True
@@ -89,6 +89,16 @@ class SongsPresentationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[3].access_item, '3 Song Unlocks')
         self.assertFalse(visible_rows(rows, goal='Goal songs'))
         self.assertFalse(visible_rows(rows, goal='Optional songs'))
+
+    async def test_completed_song_with_missing_stars_is_incomplete_and_replay_ready(self):
+        base = song_rows(self.ctx)[0]
+        row = replace(base, access='Unlocked', check='Completed', stars=(
+            AccuracyStar(1, 6000, 1001, 'Completed'), AccuracyStar(2, 9000, 1002, 'Not completed')))
+        self.assertEqual(visible_rows((row,), completion='Incomplete'), (row,))
+        self.assertFalse(visible_rows((row,), completion='Completed'))
+        self.assertIn('Star 2: 90% — Not completed', song_details(row))
+        pending = replace(row, stars=(AccuracyStar(1, 9000, 1002, 'Pending AP confirmation'),))
+        self.assertEqual(visible_rows((pending,), completion='Pending'), (pending,))
 
     async def test_no_assignment_returns_empty_rows(self):
         self.ctx.mapping = None

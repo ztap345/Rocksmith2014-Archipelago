@@ -123,7 +123,7 @@ class NonlinearGameplayServerTests(GameplayServerTestBase):
     modern_progression = True
     player_yaml = ('name: RocksmithPlayer\ngame: Rocksmith 2014\nRocksmith 2014:\n'
                    '  song_check_count: 3\n  starting_song_count: 1\n'
-                   '  goal: random_subset\n  goal_song_count: 1\n')
+                   '  goal_song_count: 1\n')
 
     async def test_specific_unlock_and_mapping_survive_reconnect(self):
         data = self.client.slot_data
@@ -180,7 +180,7 @@ class NonlinearGameplayServerTests(GameplayServerTestBase):
 class AllSongsGoalServerTests(GameplayServerTestBase):
     modern_progression = True
     player_yaml = ('name: RocksmithPlayer\ngame: Rocksmith 2014\nRocksmith 2014:\n'
-                   '  song_check_count: 3\n  starting_song_count: 1\n  goal: all_songs\n')
+                   '  song_check_count: 3\n  starting_song_count: 1\n')
 
     async def test_all_checks_required_and_encore_awarded_once(self):
         data = self.client.slot_data

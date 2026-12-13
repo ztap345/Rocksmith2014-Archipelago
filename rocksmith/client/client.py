@@ -18,15 +18,15 @@ from .assignments import AssignmentError, build_mapping, digest, local_issues, s
 from ..items import GAME, ITEM_NAME_TO_ID
 from ..locations import LOCATION_NAME_TO_ID, MAX_SONG_CHECKS
 from ..policies import arrangement_filters
-from ..progression import unlocked_locations, validate_progression, song_unlock_name
+from ..progression import unlocked_locations, validate_progression, song_unlock_name, goal_checks
 from ..accuracy import validate_accuracy, star_checks, unlocked_checks, percent_text
 
 logger = logging.getLogger("Client")
 
 
 def validate_slot_data(data: object) -> dict:
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2, 3, 4, 5):
-        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–5.")
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2, 3, 4, 5, 6):
+        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–6.")
     arrangement_filters(data)
     policy = data.get("tuning_filter", "all" if data["schema_version"] == 1 else None)
     if not isinstance(policy, str) or policy not in TUNING_FILTERS:
@@ -200,7 +200,8 @@ class RocksmithContext(CommonContext):
             try:
                 self.slot_data = validate_slot_data(args.get("slot_data"))
                 self.slot_error = None
-                logger.info("Rocksmith slot data loaded: schema 1, %d completion checks.", len(self.slot_data["checks"]))
+                logger.info("Rocksmith slot data loaded: schema %d, %d completion checks.",
+                            self.slot_data['schema_version'], len(self.slot_data["checks"]))
             except ValueError as error:
                 self.slot_data = None
                 self.slot_error = str(error)
@@ -425,6 +426,7 @@ class RocksmithContext(CommonContext):
         issues = local_issues(self.mapping, self.catalog)
         pending = self.gameplay.pending_checks() if self.gameplay else set()
         lines = [f"Assignment: {self.mapping_hash}", self.mapping_status]
+        lines.append('Goal requirement: ' + self.goal_requirement_text)
         if not self.catalog:
             lines.append("Load a complete local catalog to verify availability. The stored mapping is unchanged.")
         for check, row in zip(self.slot_data["checks"], self.mapping["assignments"]):
@@ -479,6 +481,22 @@ class RocksmithContext(CommonContext):
     def unlocked_check_locations(self):
         return unlocked_checks(self.slot_data, self.unlocked_song_locations) if self.slot_data else set()
 
+    @property
+    def goal_requirement_text(self):
+        if (self.slot_data and self.slot_data['schema_version'] >= 6
+                and self.slot_data['goal_requires_all_accuracy_stars']
+                and self.slot_data.get('accuracy_thresholds_bps')):
+            return ('Completion + all accuracy stars (highest: '
+                    + percent_text(self.slot_data['accuracy_thresholds_bps'][-1]) + ')')
+        return 'Completion only'
+
+    @property
+    def completed_goal_songs(self):
+        if not self.slot_data:
+            return set()
+        return {location for location in self.slot_data.get('goal_locations', [])
+                if goal_checks(self.slot_data, location) <= self.checked_locations}
+
     def status_text(self):
         if self.slot is None:
             if self.input_requests:
@@ -494,7 +512,8 @@ class RocksmithContext(CommonContext):
         stars = {star['location_id'] for index in range(1, count + 1) for star in star_checks(self.slot_data, index)}
         star_text = f'Accuracy stars: {len(stars & self.checked_locations)}/{len(stars)}\n' if stars else ''
         goals = set(self.slot_data.get('goal_locations', []))
-        goal_text = (f"Goal songs completed: {len(goals & self.checked_locations)}/{len(goals)}"
+        goal_text = (f"Goal songs completed: {len(self.completed_goal_songs)}/{len(goals)}"
+                     f" | {self.goal_requirement_text}"
                      if self.slot_data['schema_version'] >= 4 else "")
         assignment = self.mapping_error or self.mapping_status
         if self.mapping is not None and self.mapping_confirmed:

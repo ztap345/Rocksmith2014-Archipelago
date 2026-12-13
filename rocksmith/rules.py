@@ -12,5 +12,8 @@ def set_rules(world) -> None:
                 set_rule(world.get_location(star_name(index, tier)),
                          lambda state, name=song_unlock_name(index): state.has(name, world.player))
     required = [world.get_location(f"Song Check {index:02d}") for index in world.goal_songs]
+    if world.options.goal_requires_all_accuracy_stars:
+        required.extend(world.get_location(star_name(index, tier)) for index in world.goal_songs
+                        for tier in range(1, len(world.accuracy_thresholds) + 1))
     set_rule(world.get_location(ENCORE_LOCATION_NAME), lambda state: all(location.can_reach(state) for location in required))
     world.multiworld.completion_condition[world.player] = lambda state: state.has("Encore Clear", world.player)

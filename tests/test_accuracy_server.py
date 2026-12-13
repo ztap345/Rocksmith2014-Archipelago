@@ -113,6 +113,9 @@ class SchemaFourAccuracyCompatibilityTests(APServerTestBase):
     async def test_existing_schema_four_room_restores_without_stars(self):
         data = self.host.slot_data[1]
         data['schema_version'] = 4
+        data.pop('goal_song_count')
+        data.pop('goal_requires_all_accuracy_stars')
+        data['goal_mode'] = 'all_songs'
         data.pop('accuracy_thresholds_bps')
         self.client.catalog = make_catalog(1)
         await self.join()
