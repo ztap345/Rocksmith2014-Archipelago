@@ -9,10 +9,16 @@ AP checks and the final goal. The December 4 South Park Theme test verified aban
 exclusion, valid completion, offline recovery, reconnect and goal without duplicate rewards.
 Broader song/executable compatibility remains unverified.
 
+The [shared roadmap](docs/roadmap.md) is the canonical current plan for this project and
+its RSMods integration. The [development history](docs/development-history.md) preserves
+investigations, design decisions and validation records. Contributors should start with
+the roadmap and the development setup below; local test artifacts are not required.
+
 ## Repository layout
 
 - `rocksmith/`: generation, APWorld manifest and lazy launcher registration.
 - `rocksmith/accuracy.py`: stable accuracy-star IDs, thresholds and final-counter validation.
+- `rocksmith/paths.py`: stable per-song path items, access and item-budget validation.
 - `rocksmith/client/`: packaged external client runtime and scanner resource.
 - `examples/Rocksmith.yaml`: a minimal player configuration.
 - `rocksmith/client/catalog.py`: standard-library catalog validation and arrangement ID lookup.
@@ -24,13 +30,17 @@ Broader song/executable compatibility remains unverified.
 - `rocksmith/client/catalog_ui.py`: Catalog summary, scan/load controls and advanced path details.
 - `rocksmith/client/catalog_view.py`: read-only catalog counts and operation status presentation.
 - `rocksmith/client/assignments.py`: deterministic proposals and validation of server-stored arrangement mappings.
+- `rocksmith/client/path_assignments.py`: immutable package/chart grouping for path unlocks.
 - `rocksmith/client/gameplay.py`: observed-attempt authorization, durable accepted checks and AP goal reporting.
-- `rocksmith/client/ExportRocksmithCatalog.ps1`: read-only archive metadata exporter (PowerShell 7).
+- `rocksmith/client/catalog_reader.py`: bundled Python archive metadata reader.
+- `rocksmith/client/scanner_bundle.py`: offline scanner dependency verification and extraction.
 - `tests/`: world, catalog, receiver, and optional native transport tests.
 - `archipelago-dev.json`: upstream source commit, archive checksum, and development Python version.
 - `tools/dev.py`: setup, test, package, and generation commands.
 - `tools/dev_environment.py`: pinned source download and isolated environment setup.
 - `tools/tests/`: offline tests for dependency integrity and setup failures.
+- `docs/roadmap.md`: canonical current plan, decisions and parallel-work candidates.
+- `docs/development-history.md`: archived investigations and runtime evidence.
 
 The package imports Archipelago's existing APIs and requires no modifications to
 Archipelago core. Development uses upstream Archipelago revision
@@ -164,49 +174,16 @@ py -3.13 -m unittest discover -s tools/tests -v
 
 ## Next milestones
 
-1. Resolve scanner/native redistribution and production native build delivery.
-2. Improve Songs/Catalog usability before player-facing distribution; validate clean setup,
-   hosted rooms and update/rollback behavior.
-3. Configurable accuracy stars passed the live-run test. Continue instrument/arrangement
-   requirements and the planned YAML pass. The new
-   [goal configuration](docs/goal-configuration-test.md) also passed its real-game test.
-   The [path/alternate sequence](docs/path-unlocks-test.md) also passed its real-game test.
-   Runtime checks remain deferred.
-4. Deferred: automatic install discovery, incremental archive caching and GitHub Actions
-   using the pinned development dependency. Existing completion/mixed-game tests, catalog
-   controls and launcher telemetry controls are already implemented and runtime-verified.
+See the [shared roadmap](docs/roadmap.md#remaining-milestones) for current priorities,
+parallel-work candidates and deferred improvements. Completion, stars, goal configuration
+and path unlocks have passed their recorded runtime tests; the remaining work includes
+broader YAML review, distribution/clean-machine validation and future DeathLink/indicator
+design. The roadmap is authoritative for planning; sections below retain feature details.
 
-### Pending gameplay and progression ideas
+### Feature proposals
 
-These are design proposals, not implemented options:
-
-- **DeathLink / death-run attempt invalidation:** a received player-death event should
-  invalidate the current attempt, preventing that attempt from awarding completion or
-  accuracy checks. A fresh attempt would be needed. Death-event sources, timing/races,
-  recovery and player feedback still need design. Rocksmith must continue running:
-  invalidation must not force gameplay to stop, restart or exit. DeathLink is not
-  currently implemented.
-- **In-game attempt-validity indicator:** show whether the current attempt is eligible
-  for AP checks in the Rocksmith UI, with a clear indication when invalidated (for example,
-  by a death event or Riff Repeater). Exact placement, appearance, status wording and
-  communication from the client to the native UI remain to design. This is a pending
-  UI feature, not an implemented overlay or a change to current eligibility rules.
-- **Reduce Practice filler:** the verified 40-song, three-star, three-starting-song run
-  contained 37 song unlocks, 123 Practice Tokens and Encore Clear. Practice Tokens have
-  no gameplay effect. Review useful unlocks or fewer item-bearing checks rather than
-  removing items without balancing the location count. Per-song progressive challenge
-  access is a candidate, with the explicit tradeoff of delaying higher-star eligibility
-  and potentially requiring replays; it is not an agreed progression change.
-- **Catalog-informed generation (deferred):** revisit exporting player-specific library
-  information with the YAML so generation can match arrangement unlocks to available
-  parts. A desired later benefit is letting other players see actual song titles for
-  unlocks instead of generic Song X labels. Capability counts alone cannot provide
-  those names: that would require song identities/metadata, selection before generation
-  finishes, and appropriate AP naming/data-package support. The compact profile and
-  fuller song-data export remain alternative designs, not approved implementations.
-
-Any future arrangement access would initially govern AP check eligibility in the client;
-it would not hide or block arrangements in Rocksmith's menus.
+Track proposed gameplay and progression changes in the [shared roadmap](docs/roadmap.md).
+Keep design decisions there so this README does not become a second planning document.
 
 ## Installable APWorld and launcher client
 
