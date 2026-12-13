@@ -80,7 +80,7 @@ class GameplayServerTestBase(APServerTestBase):
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
-        self.client.catalog = make_catalog(3)
+        self.client.catalog = self.gameplay_catalog()
         self.bridge = Bridge()
         self.bridge_listener = await asyncio.start_server(self.bridge.connection, "127.0.0.1", 0)
         self.bridge_port = self.bridge_listener.sockets[0].getsockname()[1]
@@ -103,6 +103,9 @@ class GameplayServerTestBase(APServerTestBase):
 
     def row(self, index=0):
         return self.client.mapping["assignments"][index]
+
+    def gameplay_catalog(self):
+        return make_catalog(3)
 
     async def baseline(self, attempt):
         await self.bridge.emit(snapshot(attempt, attempt * 300000, open=False))

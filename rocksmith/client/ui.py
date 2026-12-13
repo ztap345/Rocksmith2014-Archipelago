@@ -68,7 +68,15 @@ class SongTableRow(ButtonBehavior, BoxLayout):
         self.add_widget(song_column(number, 1))
         title = f'[b]{escape_markup(row.title)}[/b]\n{escape_markup(row.artist)}'
         self.add_widget(song_column(aligned_label(title, markup=True, font_size=dp(14), color=text_color), 2))
-        self.add_widget(song_column(aligned_label(row.arrangement, font_size=dp(13), color=text_color), 3))
+        if row.path_details:
+            arrangement = BoxLayout(orientation='vertical', padding=(0, dp(4)))
+            for line in row.arrangement.splitlines():
+                label = aligned_label(line, font_size=dp(13), color=text_color)
+                label.padding = (dp(8), 0)
+                arrangement.add_widget(label)
+        else:
+            arrangement = aligned_label(row.arrangement, font_size=dp(13), color=text_color)
+        self.add_widget(song_column(arrangement, 3))
         completion = BoxLayout(padding=(dp(6), 0), spacing=dp(4))
         for star in row.stars:
             color = ((0.60, 0.52, 0.31, 1) if locked else GOLD) if star.check != 'Not completed' else muted

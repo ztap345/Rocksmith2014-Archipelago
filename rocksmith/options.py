@@ -6,12 +6,12 @@ import re
 from Options import Choice, OptionSet, PerGameCommonOptions, Range, Toggle
 
 from .locations import MAX_SONG_CHECKS
-from .policies import PATHS, VARIANTS, validate_selection
+from .policies import PATHS, validate_selection
 from .accuracy import MAX_STARS
 
 
 class SongCheckCount(Range):
-    """Number of assigned arrangement completion checks, excluding the separate Encore location."""
+    """Number of assigned song completion checks, excluding the separate Encore location."""
 
     display_name = "Song Check Count"
     range_start = 1
@@ -105,7 +105,7 @@ class TuningFilter(Choice):
 class AllowedPaths(OptionSet):
     """Eligible paths: lead, rhythm, bass. Use [lead] to force Lead arrangements.
 
-    Choose at least one. Combined with variant, tuning, and exclusion filters before
+    Choose at least one. Combined with alternate, tuning, and exclusion filters before
     first-join assignment; requires a newly generated room to change.
     """
 
@@ -124,27 +124,35 @@ class AllowedPaths(OptionSet):
         validate_selection(self.value, PATHS, "allowed_paths")
 
 
-class AllowedVariants(OptionSet):
-    """Eligible variants: primary, alternate, bonus, unknown. Use [primary] for primary only.
+class AllowAlternates(Toggle):
+    """Accept alternate charts as well as primary charts. Bonus and unknown variants are excluded.
 
-    Unknown means the manifest does not identify the variant reliably. Included by
-    default to preserve the existing pool; omit it to require known variants.
-    Choose at least one. Does not require playing every arrangement of a song.
+    With Path Unlocks enabled, alternates share their path's access and song checks.
     """
 
-    display_name = "Allowed Variants"
-    valid_keys = VARIANTS
-    valid_keys_casefold = True
-    default = VARIANTS
+    display_name = 'Allow Alternates'
+    default = 1
 
-    def __init__(self, value, random_str=None):
-        normalized = [item.casefold() if isinstance(item, str) else item for item in value]
-        selected = set(normalized) if random_str else set(validate_selection(normalized, VARIANTS, "allowed_variants"))
-        super().__init__(selected, random_str)
 
-    def verify(self, world, player_name, plando_options):
-        super().verify(world, player_name, plando_options)
-        validate_selection(self.value, VARIANTS, "allowed_variants")
+class PathUnlocks(Toggle):
+    """Replace Practice filler with per-song unlocks for nonstarting allowed paths.
+
+    Requires enough existing filler slots; add accuracy stars or starting paths if needed.
+    Missing actual parts remain unavailable even after their path item is received.
+    """
+
+    display_name = 'Path Unlocks'
+
+
+class StartingPaths(AllowedPaths):
+    """Paths available when each song opens. Must be a subset of Allowed Paths.
+
+    Used only with Path Unlocks. Assignment requires an eligible primary chart in at
+    least one starting path; missing other paths do not exclude the song.
+    """
+
+    display_name = 'Starting Paths'
+    default = frozenset({'lead'})
 
 
 class ExcludedSongKeys(OptionSet):
@@ -181,6 +189,8 @@ class RocksmithOptions(PerGameCommonOptions):
     accuracy_high_percent: AccuracyHighPercent
     tuning_filter: TuningFilter
     allowed_paths: AllowedPaths
-    allowed_variants: AllowedVariants
+    allow_alternates: AllowAlternates
+    path_unlocks: PathUnlocks
+    starting_paths: StartingPaths
     excluded_song_keys: ExcludedSongKeys
     excluded_arrangement_ids: ExcludedArrangementIds

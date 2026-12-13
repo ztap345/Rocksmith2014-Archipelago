@@ -57,6 +57,9 @@ def _arrangement_policy(slot_data):
 
 
 def build_mapping(catalog: Catalog, slot_data: dict, identity: tuple) -> dict:
+    if slot_data['schema_version'] >= 7 and slot_data['path_unlocks']:
+        from .path_assignments import build_path_mapping
+        return build_path_mapping(catalog, slot_data, identity)
     if not catalog.complete:
         raise AssignmentError("The catalog is incomplete. Fix the scan errors before assigning arrangements.")
     excluded_songs = set(slot_data["excluded_song_keys"])
@@ -113,6 +116,13 @@ def build_mapping(catalog: Catalog, slot_data: dict, identity: tuple) -> dict:
 
 def validate_mapping(value: object, slot_data: dict, identity: tuple) -> dict:
     """Validate a server value independently of the current local catalog/pool."""
+    if slot_data['schema_version'] >= 7 and slot_data['path_unlocks']:
+        from .path_assignments import validate_path_mapping
+        return validate_path_mapping(value, slot_data, identity)
+    return _validate_single_mapping(value, slot_data, identity)
+
+
+def _validate_single_mapping(value, slot_data, identity):
     if (not isinstance(value, dict) or type(value.get("schema_version")) is not int
             or value["schema_version"] != SCHEMA or value.get("algorithm") != ALGORITHM):
         raise AssignmentError("Stored arrangement mapping has an unsupported schema or algorithm.")
@@ -165,6 +175,9 @@ def validate_mapping(value: object, slot_data: dict, identity: tuple) -> dict:
 
 def local_issues(mapping: dict, catalog: Catalog | None) -> dict[int, str]:
     """Library changes block affected rows; they never select replacement arrangements."""
+    if mapping.get('schema_version') == 2:
+        from .path_assignments import path_local_issues
+        return path_local_issues(mapping, catalog)
     issues = {}
     for row in mapping["assignments"]:
         if catalog is None:

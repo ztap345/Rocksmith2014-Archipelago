@@ -43,7 +43,7 @@ client/server join/rejoin on an isolated stock Archipelago **0.6.8** Windows run
 
 ## Prototype generation rules
 
-`song_check_count` selects 1–50 arrangement-completion checks (default 10).
+`song_check_count` selects 1–50 song-completion checks (default 10).
 `starting_song_count` makes a random set available immediately (default 2, capped to
 the song count). Every remaining song has its own item, such as `Song 07 Unlock`.
 Receiving that item opens only Song Check 07, independent of other unlocks. The Songs
@@ -70,11 +70,13 @@ a randomized item; the pool has one unique unlock per locked song and one `Pract
 Token` filler per starting song. This keeps N song checks plus Encore balanced. Accuracy
 stars add one location per tier per song and the same number of Practice Tokens to the
 shuffled pool. They do not add song assignments; their goal requirement is opt-in.
+Optional path items replace that filler without adding checks; see
+[path unlocks](#path-unlocks-and-equivalent-alternate-charts).
 
 Logical access is enforced by the client; this prototype does not hide songs inside
 Rocksmith. Completion requires an eligible observed attempt reaching results, with Riff
 Repeater invalidating that attempt. Configurable final-accuracy stars are optional.
-Runtime checks, additional arrangement access, mastery and score checks remain deferred.
+Runtime checks, mastery and score checks remain deferred.
 
 Locations have stable IDs independent of the installed library. The experimental item
 IDs include `0x52530000`–`0x52530002` and song keys `0x52530201`–`0x52530232`;
@@ -168,6 +170,7 @@ py -3.13 -m unittest discover -s tools/tests -v
 3. Configurable accuracy stars passed the live-run test. Continue instrument/arrangement
    requirements and the planned YAML pass. The new
    [goal configuration](docs/goal-configuration-test.md) also passed its real-game test.
+   The [path/alternate sequence](docs/path-unlocks-test.md) also passed its real-game test.
    Runtime checks remain deferred.
 4. Deferred: automatic install discovery, incremental archive caching and GitHub Actions
    using the pinned development dependency. Existing completion/mixed-game tests, catalog
@@ -194,22 +197,20 @@ These are design proposals, not implemented options:
   removing items without balancing the location count. Per-song progressive challenge
   access is a candidate, with the explicit tradeoff of delaying higher-star eligibility
   and potentially requiring replays; it is not an agreed progression change.
-- **Alternative arrangements:** start with one or more chosen primary arrangements,
-  then unlock additional eligible parts as alternatives for the same song's completion
-  and accuracy checks. For example, an unlocked Rhythm or Bass part could provide an
-  easier route than Lead. Completing any accepted, unlocked part would count; playing
-  every arrangement would not be required. The all-arrangements completion goal was
-  withdrawn on December 13, 2026. Currently each numbered song still has one fixed
-  assigned arrangement; other parts do not satisfy it. Initial selection, allowed
-  paths/variants, unlock items, assignment persistence, accuracy semantics and generation
-  logic need agreement before implementation.
+- **Catalog-informed generation (deferred):** revisit exporting player-specific library
+  information with the YAML so generation can match arrangement unlocks to available
+  parts. A desired later benefit is letting other players see actual song titles for
+  unlocks instead of generic Song X labels. Capability counts alone cannot provide
+  those names: that would require song identities/metadata, selection before generation
+  finishes, and appropriate AP naming/data-package support. The compact profile and
+  fuller song-data export remain alternative designs, not approved implementations.
 
 Any future arrangement access would initially govern AP check eligibility in the client;
 it would not hide or block arrangements in Rocksmith's menus.
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.6.0** contains both the generation world and
+`dist/rocksmith.apworld` version **0.7.0** contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1164,7 +1165,7 @@ Theme/Everlong), and StandardOnly (South Park Theme). All are primary Lead. Inst
 new APWorld, refresh the normal catalog once, then use the fixture to verify each slot's
 assignment. Only the StandardOnly slot needs a short real completion/reconnect test.
 No Everlong/Amnesia playthrough is required. Manual validation is pending.
-## Path and variant eligibility filters
+## Path and alternate eligibility filters
 
 To force primary Lead for a friends' test, put these settings in **each player's**
 Rocksmith YAML before generating a new room:
@@ -1176,34 +1177,34 @@ Rocksmith 2014:
   song_check_count: 10
   tuning_filter: standard_and_drop_only
   allowed_paths: [lead]
-  allowed_variants: [primary]
+  allow_alternates: false
 ```
 
 | Setting | Allowed values | Default |
 | --- | --- | --- |
 | `allowed_paths` | Any nonempty subset of `lead`, `rhythm`, `bass` | All three |
-| `allowed_variants` | Any nonempty subset of `primary`, `alternate`, `bonus`, `unknown` | All four |
+| `allow_alternates` | Boolean: primary charts only, or primary plus alternate charts | `true` |
 
-YAML selections are case-insensitive and normalized to lowercase. `unknown` preserves
-existing eligibility when manifests cannot identify a variant; omit it to require known
-variants. Primary-only never guesses that unknown is primary. Paths use validated manifest
+Path selections are case-insensitive and normalized to lowercase. New rooms exclude
+bonus and unknown variants. Primary-only never guesses that unknown is primary. Paths use validated manifest
 route flags, so a Combo arrangement can still be Lead/Rhythm. No extra instrument switch
 is needed: `[lead, rhythm]` allows guitar paths and `[bass]` restricts to Bass.
 
 These settings intersect with tuning and explicit exclusions before first-join assignment.
-Defaults preserve the previous pool and ranking. Invalid/empty lists or insufficient eligible
+Invalid/empty path lists or insufficient eligible
 arrangements fail clearly without saving partial mappings. Stored mappings validate path,
 variant and tuning policies; later local route/variant changes that violate the saved policy
-block affected checks without replacement. This does not add one-per-song or every-arrangement
-requirements: those remain future work.
+block affected checks without replacement. With `path_unlocks: true`, charts instead group
+by package/song, and accepted alternates share path access and song checks. Playing every
+arrangement is not a goal.
 
-New rooms use slot-data schema 3 and client/APWorld 0.3.0, preventing older clients from
-ignoring these restrictions. Existing schema-1/2 rooms still reconnect with their original
-hashes/mappings and unrestricted path/variant defaults. Catalog fields and native TCP remain
+Version 0.3.0 introduced these filters in schema 3; version 0.7.0 uses schema 7 and replaces
+`allowed_variants` in new YAMLs with `allow_alternates`. Existing schema-1–6 rooms retain
+their original filters and hashes/mappings. Catalog fields and native TCP remain
 unchanged; no scan is required specifically for path/variant filtering. Restrictive tuning
 still needs the tuning metadata collected by the new scanner.
 
-All 176 tests passed, including 315 nonempty path/variant/tuning combinations, server-side
+At the original filter milestone, all 176 tests passed, including 315 nonempty path/variant/tuning combinations, server-side
 assignment/reconnect/no-reroll checks, existing-room compatibility and the Release native
 bridge harness. Stock AP 0.6.8 generated a verified schema-3 fixture; the full local library
 has 1,871 playable primary Lead arrangements in the Standard/Drop families (metadata-based).
@@ -1426,3 +1427,66 @@ unrelated-file fixture and tightened schema-4 accuracy rejection to check the in
 error. All **226 remaining packaged tests passed**, including all nine Release bridge
 tests (`build/test-audit-final.txt`). Compatibility and planned-feature coverage were
 retained; production code and the tested APWorld binary were unchanged by this cleanup.
+
+## Path unlocks and equivalent alternate charts
+
+Version **0.7.0** adds optional per-song path items and replaces new YAML's
+`allowed_variants` with `allow_alternates`. New rooms use slot-data schema 7.
+
+```yaml
+Rocksmith 2014:
+  song_check_count: 40
+  starting_song_count: 3
+  accuracy_stars: 3
+  path_unlocks: true
+  starting_paths: [lead]
+  allowed_paths: [lead, rhythm, bass]
+  allow_alternates: true
+```
+
+- `path_unlocks` defaults false. When false, assignment keeps the single-chart behavior.
+- When enabled, `starting_paths` (default `[lead]`) is a nonempty subset of `allowed_paths`.
+  These paths open whenever each song opens; `starting_song_count` controls songs separately.
+  Other permitted paths need that song's item, such as `Song 07 Rhythm Unlock`.
+- `allow_alternates` defaults true. Primary and identified alternate charts share their
+  path's access; false accepts only primary. Bonus and unknown variants are excluded in
+  new rooms. With path unlocks disabled this flag filters the single-chart assignment pool.
+- Song access is still required. Receiving a path item before its song item does not open
+  the song. A path unlock received during an attempt applies only to a fresh attempt.
+- Every accepted chart shares its song's completion and stars. Each chart's own catalog
+  duration is frozen for the majority-playback gate. Changing charts cannot duplicate
+  rewards, and playing every path is not required for a goal.
+
+Path items replace existing Practice filler; generation adds no locations. The example
+above yields 37 song items, 80 optional path items, 43 Practice Tokens and Encore Clear.
+Insufficient filler produces a clear generation error: increase accuracy stars or starting
+paths, or disable path unlocks. Path items are classified useful, not required progression;
+all song checks remain possible on starting paths under AP's existing gameplay assumptions.
+
+Assignment groups by archive plus song key, requires a primary chart in at least one
+starting path, and saves every accepted chart ID. Tuning and explicit exclusions still
+apply. A missing permitted part does not exclude the song: its path displays Unavailable
+even if the item is received. This accepted prototype limitation can leave ineffective
+path items; catalog-informed generation remains deferred. Adding local charts later does
+not expand or reroll the saved map. A missing/changed chart cannot authorize gameplay;
+other valid charts remain usable, while losing every chart blocks that row.
+
+The Songs arrangement column shows path status; row details and `/songs` list accepted
+chart IDs and required items. Shared stars remain immediately left of the completion
+icon. New path mappings use schema 2 while the established storage namespace remains
+unchanged. Schema-1–6 rooms retain their original assignment, variant policy and checks.
+Existing YAMLs must replace `allowed_variants` with the boolean when generating new rooms.
+No native DLL/protocol/ledger schema changes, dependencies or catalog rescans are needed.
+
+**Local runtime-verified:** all **244 packaged tests passed**, including nine Release
+bridge tests, item-budget/fill checks, grouped-chart validation, exact-chart timing,
+mid-attempt unlock rejection, shared awards, missing parts, alternate policy and real AP
+save/restart recovery. Development and frozen stock AP 0.6.8 GUI/AP/TCP smoke tests passed
+with simulated counters; the three-path display was inspected at normal and narrow sizes.
+Evidence is ignored under `build/path-unlocks/` and `build/path-tests-final.txt`.
+**Runtime-verified, tester-confirmed — December 13, 2026:** the developer reported
+following the complete [path unlock sequence](docs/path-unlocks-test.md) exactly.
+Locked-path rejection, Alternate Lead/Rhythm access, shared rewards and recovery all
+worked. Rocksmith, the client, server and launcher were closed afterwards. This closes
+the real-game validation gate for this increment. Confirmation is attributed to the
+tester; no separate log/ledger audit was performed for this documentation update.

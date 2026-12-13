@@ -6,9 +6,21 @@ import zlib
 from Utils import restricted_dumps, restricted_loads
 
 
-def linear_slot_data(data):
+def pre_path_slot_data(data):
     data = deepcopy(data)
+    if data['schema_version'] >= 7:
+        data['schema_version'] = 6
+        data['allowed_variants'] = ['primary', 'alternate'] if data.pop('allow_alternates') else ['primary']
+        data.pop('path_unlocks')
+        data.pop('starting_paths')
+    return data
+
+
+def linear_slot_data(data):
+    data = pre_path_slot_data(data)
     data['schema_version'] = 3
+    # The archived linear-room fixtures predate primary/alternate-only generation.
+    data['allowed_variants'] = ['alternate', 'bonus', 'primary', 'unknown']
     for key in ('goal_mode', 'goal_locations', 'accuracy_thresholds_bps',
                 'goal_song_count', 'goal_requires_all_accuracy_stars'):
         data.pop(key, None)

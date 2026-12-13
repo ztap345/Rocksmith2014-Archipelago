@@ -1,5 +1,4 @@
 """Count-based goals, star requirements and compatibility with existing room schemas."""
-from copy import deepcopy
 import unittest
 
 from BaseClasses import CollectionState
@@ -10,10 +9,13 @@ from worlds.rocksmith.accuracy import star_checks, star_name
 from worlds.rocksmith.client.client import validate_slot_data
 from worlds.rocksmith.options import RocksmithOptions
 from worlds.rocksmith.progression import goal_checks
+from legacy_fixture import pre_path_slot_data
 
 
 def old_goal_data(data, schema=5):
-    data = deepcopy(data)
+    data = pre_path_slot_data(data)
+    if schema == 6:
+        return data
     data['schema_version'] = schema
     data.pop('goal_song_count')
     data.pop('goal_requires_all_accuracy_stars')

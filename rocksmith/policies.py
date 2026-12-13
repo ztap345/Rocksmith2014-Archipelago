@@ -15,6 +15,14 @@ def validate_selection(value, choices, name):
 
 
 def arrangement_filters(slot_data):
+    if slot_data['schema_version'] >= 7:
+        paths = slot_data.get('allowed_paths')
+        if not isinstance(paths, list):
+            raise ValueError('Slot data must contain an allowed_paths list.')
+        if type(slot_data.get('allow_alternates')) is not bool or 'allowed_variants' in slot_data:
+            raise ValueError('Invalid allow_alternates flag or obsolete allowed_variants field.')
+        return (validate_selection(paths, PATHS, 'allowed_paths'),
+                frozenset({'primary', 'alternate'} if slot_data['allow_alternates'] else {'primary'}))
     result = []
     for name, choices in (("allowed_paths", PATHS), ("allowed_variants", VARIANTS)):
         if name not in slot_data and slot_data["schema_version"] < 3:

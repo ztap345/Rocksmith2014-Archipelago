@@ -6,7 +6,7 @@ from test.general import setup_multiworld
 from test_catalog import record
 from test_assignments import assignment_data, IDENTITY
 from worlds.rocksmith import RocksmithWorld
-from worlds.rocksmith.options import AllowedPaths, AllowedVariants
+from worlds.rocksmith.options import AllowedPaths, StartingPaths
 from worlds.rocksmith.policies import PATHS, VARIANTS
 from worlds.rocksmith.client.catalog import Catalog
 from worlds.rocksmith.client.client import validate_slot_data
@@ -75,16 +75,15 @@ class ArrangementPolicyTests(unittest.TestCase):
 
     def test_yaml_names_and_canonical_generated_slot_data(self):
         self.assertEqual(AllowedPaths.from_any(['Lead','BASS']).value,{'lead','bass'})
-        self.assertEqual(AllowedVariants.from_any(['Primary','BONUS']).value,{'primary','bonus'})
-        for cls in (AllowedPaths,AllowedVariants):
+        for cls in (AllowedPaths,StartingPaths):
             for value in ([],['wrong'],[False],[['lead']]):
                 with self.subTest(cls=cls,value=value), self.assertRaises(ValueError): cls.from_any(value)
         world=setup_multiworld(RocksmithWorld,seed=12345,
-                              options={'allowed_paths':['lead'],'allowed_variants':['primary']}).worlds[1]
+                              options={'allowed_paths':['lead'],'allow_alternates':False}).worlds[1]
         data=world.fill_slot_data()
-        self.assertEqual(data['schema_version'],6)
+        self.assertEqual(data['schema_version'],7)
         self.assertEqual(data['allowed_paths'],['lead'])
-        self.assertEqual(data['allowed_variants'],['primary'])
+        self.assertIs(data['allow_alternates'],False)
         self.assertEqual(validate_slot_data(data),data)
 
     def test_filter_intersection_and_exclusions_cannot_save_partial_mapping(self):

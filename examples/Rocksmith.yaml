@@ -14,9 +14,14 @@ Rocksmith 2014:
   accuracy_high_percent: 90
   # all, standard_only, or standard_and_drop_only (includes shifted families).
   tuning_filter: all
-  # To force primary Lead only: allowed_paths: [lead], allowed_variants: [primary].
+  # Permitted paths throughout the room. To force Lead only: [lead].
   allowed_paths: [lead, rhythm, bass]
-  allowed_variants: [primary, alternate, bonus, unknown]
+  # Primary and alternate charts; bonus/unknown variants are excluded.
+  allow_alternates: true
+  # Replaces Practice filler with path items. Requires enough existing item slots.
+  path_unlocks: false
+  # Used only with path_unlocks; paths available whenever each song opens.
+  starting_paths: [lead]
   # Exact song keys and 32-digit arrangement PersistentIDs, not display names.
   excluded_song_keys: []
   excluded_arrangement_ids: []

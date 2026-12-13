@@ -2,13 +2,16 @@
 
 from BaseClasses import Item, ItemClassification
 from .progression import SONG_UNLOCK_IDS, song_unlock_name
+from .paths import PATH_ITEM_IDS, path_item_name
 
 GAME = "Rocksmith 2014"
+PATH_ITEM_NAMES = frozenset(path_item_name(song, path) for song, path in PATH_ITEM_IDS)
 ITEM_NAME_TO_ID = {
     "Song Unlock": 0x52530000,
     "Encore Clear": 0x52530001,
     "Practice Token": 0x52530002,
     **{song_unlock_name(index): code for index, code in SONG_UNLOCK_IDS.items()},
+    **{path_item_name(song, path): code for (song, path), code in PATH_ITEM_IDS.items()},
 }
 
 
@@ -17,6 +20,7 @@ class RocksmithItem(Item):
 
 
 def create_item(name: str, player: int) -> RocksmithItem:
-    classification = (ItemClassification.filler if name == "Practice Token"
+    classification = (ItemClassification.filler if name == "Practice Token" else
+                      ItemClassification.useful if name in PATH_ITEM_NAMES
                       else ItemClassification.progression)
     return RocksmithItem(name, classification, ITEM_NAME_TO_ID[name], player)

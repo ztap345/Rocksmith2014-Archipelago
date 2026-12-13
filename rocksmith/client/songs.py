@@ -30,6 +30,7 @@ class SongRow:
     issue: str
     persistent_id: str
     stars: tuple[AccuracyStar, ...] = ()
+    path_details: str = ''
 
 
 def song_rows(ctx):
@@ -59,10 +60,16 @@ def song_rows(ctx):
                                   'Completed' if star['location_id'] in ctx.checked_locations else
                                   'Pending AP confirmation' if star['location_id'] in pending else 'Not completed')
                       for tier, star in enumerate(star_checks(ctx.slot_data, index), 1))
+        arrangement = f"{assignment['variant'].title()} {assignment['route']}"
+        path_details = ''
+        if 'charts' in assignment:
+            from .path_assignments import path_presentation
+            arrangement, path_details = path_presentation(assignment, ctx.slot_data, index, ctx.song_paths(index),
+                                                         location in unlocked, ctx.catalog)
         rows.append(SongRow(index, location, check['name'], assignment['title'] or 'Unknown song',
                             assignment['artist'] or 'Unknown artist',
-                            f"{assignment['variant'].title()} {assignment['route']}",
-                            access, clearance, goal, item, issues.get(location, ''), assignment['persistent_id'], stars))
+                            arrangement, access, clearance, goal, item, issues.get(location, ''),
+                            assignment['persistent_id'], stars, path_details))
     return tuple(rows)
 
 
@@ -104,6 +111,7 @@ def song_details(row):
     return (f'{row.title}\n{row.artist}\n{row.arrangement}\n\n'
             f'{row.name}\nAccess: {row.access}\nCheck: {row.check}\nGoal: {row.goal}\n'
             f'Access item: {row.access_item}\n'
+            + (f'\nPaths and charts:\n{row.path_details}\n' if row.path_details else '')
             + (f'\nUnavailable locally: {row.issue}\n' if row.issue else '')
             + (('\nAccuracy stars (eligible completed attempts):\n' + '\n'.join(
                 f'Star {star.tier}: {percent_text(star.threshold_bps)} — {star.check}' for star in row.stars)) if row.stars else '')

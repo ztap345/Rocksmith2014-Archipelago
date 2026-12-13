@@ -8,6 +8,7 @@ from .options import RocksmithOptions
 from . import components as components
 from .progression import SONG_UNLOCK_IDS, ENCORE_LOCATION_NAME, song_unlock_name
 from .accuracy import thresholds
+from .paths import path_item_name, validate_paths
 
 
 class RocksmithWorld(World):
@@ -32,6 +33,12 @@ class RocksmithWorld(World):
         self.accuracy_thresholds = thresholds(self.options.accuracy_stars.value,
                                              self.options.accuracy_low_percent.value,
                                              self.options.accuracy_high_percent.value)
+        self.starting_paths = (self.options.starting_paths.value if self.options.path_unlocks
+                               else self.options.allowed_paths.value)
+        self.path_items = (sorted(self.options.allowed_paths.value - self.starting_paths)
+                           if self.options.path_unlocks else [])
+        # Validate before generating locations/items; the pool must remain balanced.
+        validate_paths(self.fill_slot_data())
 
     def create_regions(self) -> None:
         regions.create_regions(self)
@@ -40,9 +47,10 @@ class RocksmithWorld(World):
         count = self.options.song_check_count.value
         self.multiworld.itempool.extend(self.create_item(song_unlock_name(index))
                                        for index in range(1, count + 1) if index not in self.starting_songs)
-        self.multiworld.itempool.extend(self.create_item("Practice Token") for _ in self.starting_songs)
-        self.multiworld.itempool.extend(self.create_item('Practice Token')
-                                       for _ in range(count * len(self.accuracy_thresholds)))
+        self.multiworld.itempool.extend(self.create_item(path_item_name(song, path))
+                                       for song in range(1, count + 1) for path in self.path_items)
+        filler = len(self.starting_songs) + count * (len(self.accuracy_thresholds) - len(self.path_items))
+        self.multiworld.itempool.extend(self.create_item('Practice Token') for _ in range(filler))
         self.multiworld.get_location(ENCORE_LOCATION_NAME, self.player).place_locked_item(
             self.create_item("Encore Clear"))
 
@@ -58,14 +66,16 @@ class RocksmithWorld(World):
     def fill_slot_data(self) -> dict:
         count = self.options.song_check_count.value
         return {
-            "schema_version": 6,
+            "schema_version": 7,
             "accuracy_thresholds_bps": list(self.accuracy_thresholds),
             "goal_song_count": len(self.goal_songs),
             "goal_requires_all_accuracy_stars": bool(self.options.goal_requires_all_accuracy_stars.value),
             "goal_locations": [LOCATION_NAME_TO_ID[f"Song Check {index:02d}"] for index in self.goal_songs],
             "tuning_filter": self.options.tuning_filter.current_key,
             "allowed_paths": sorted(self.options.allowed_paths.value),
-            "allowed_variants": sorted(self.options.allowed_variants.value),
+            "allow_alternates": bool(self.options.allow_alternates.value),
+            "path_unlocks": bool(self.options.path_unlocks.value),
+            "starting_paths": sorted(self.starting_paths),
             "assignment_seed": self.assignment_seed,
             "excluded_song_keys": sorted(self.options.excluded_song_keys.value),
             "excluded_arrangement_ids": sorted(self.options.excluded_arrangement_ids.value),

@@ -134,7 +134,7 @@ class GameplayStore(EventStore):
         awards = set()
         accuracy = None
         if location is not None:
-            row = next(row for row in json.loads(claim['allowed']) if row['location_id'] == location)
+            row = next(row for row in json.loads(claim['allowed']) if row['persistent_id'] == claim['arrangement'])
             if row.get('completion_pending', True):
                 awards.add(location)
             stars = row.get('accuracy_stars', [])
@@ -211,8 +211,8 @@ class AttemptGate:
         scope, allowed = self.authorization()
         new_attempt = self.previous_id is not None and attempt_id > self.previous_id
         if new_attempt and attempt.get("open") is True and attempt.get("eligible") is True and scope == self.previous_scope:
-            before = {row["location_id"] for row in self.previous_allowed}
-            eligible = [row for row in allowed if row["location_id"] in before]
+            before = {(row["location_id"], row['persistent_id']) for row in self.previous_allowed}
+            eligible = [row for row in allowed if (row["location_id"], row['persistent_id']) in before]
             if scope and eligible:
                 self.store.begin(session, attempt_id, scope, eligible, elapsed)
         if attempt.get("open") is True:
@@ -255,10 +255,17 @@ class GameplayRuntime:
             stars = [star for star in star_checks(ctx.slot_data, index) if star['location_id'] not in ctx.checked_locations]
             completion_pending = row['location_id'] not in ctx.checked_locations
             if (completion_pending or stars) and row['location_id'] in unlocked:
-                resolution = ctx.catalog.resolve(row["persistent_id"])
-                duration = resolution.matches[0].song_length_s if resolution.status == "resolved" else None
-                allowed.append({**row, 'song_length_s': duration, 'completion_pending': completion_pending,
-                                'accuracy_stars': stars})
+                if 'charts' in row:
+                    from .path_assignments import available_charts
+                    charts = [chart for chart in available_charts(row, ctx.catalog)
+                              if chart['route'].lower() in ctx.song_paths(index)]
+                else:
+                    charts = [row]
+                for chart in charts:
+                    resolution = ctx.catalog.resolve(chart['persistent_id'])
+                    duration = resolution.matches[0].song_length_s if resolution.status == 'resolved' else None
+                    allowed.append({**chart, 'song_length_s': duration, 'completion_pending': completion_pending,
+                                    'accuracy_stars': stars})
         return scope, allowed
 
     def ap_connected(self):

@@ -7,6 +7,7 @@ from test_assignments import make_catalog
 from test_gameplay import result, snapshot
 from test_gameplay_server import GameplayServerTestBase
 from test_accuracy import accuracy_data
+from test_goals import old_goal_data
 
 
 class AccuracyServerTests(GameplayServerTestBase):
@@ -111,12 +112,7 @@ class SchemaFourAccuracyCompatibilityTests(APServerTestBase):
     player_yaml = 'name: RocksmithPlayer\ngame: Rocksmith 2014\nRocksmith 2014:\n  song_check_count: 1\n'
 
     async def test_existing_schema_four_room_restores_without_stars(self):
-        data = self.host.slot_data[1]
-        data['schema_version'] = 4
-        data.pop('goal_song_count')
-        data.pop('goal_requires_all_accuracy_stars')
-        data['goal_mode'] = 'all_songs'
-        data.pop('accuracy_thresholds_bps')
+        self.host.slot_data[1] = old_goal_data(self.host.slot_data[1], 4)
         self.client.catalog = make_catalog(1)
         await self.join()
         await wait_until(lambda: self.client.assignment_ready)
