@@ -187,7 +187,7 @@ Keep design decisions there so this README does not become a second planning doc
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.7.0** contains both the generation world and
+`dist/rocksmith.apworld` version **0.8.0** contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1467,3 +1467,53 @@ Locked-path rejection, Alternate Lead/Rhythm access, shared rewards and recovery
 worked. Rocksmith, the client, server and launcher were closed afterwards. This closes
 the real-game validation gate for this increment. Confirmation is attributed to the
 tester; no separate log/ledger audit was performed for this documentation update.
+
+## Song re-rolls (0.8.0 candidate)
+
+New rooms use slot-data schema 8 and support deliberate song replacement from the client
+terminal. Existing rooms retain their original assignment behavior. No RSMods update,
+catalog rescan or new dependency is required.
+
+```yaml
+Rocksmith 2014:
+  reroll_starting_points: 5
+  reroll_points_per_check: 1
+  reroll_cost: 5
+  reroll_partial_cost: 10
+```
+
+Each value accepts 0–10000. Partial cost must be at least normal cost. These are separate
+from AP hint points. A first eligible native-earned completion or accuracy-star location
+earns points once; replays, reconnects, collection/release and Encore do not. Set starting
+points and points per check to 0 with positive costs to prevent purchases, or use 0 costs
+for free replacements.
+
+- `/reroll` shows the balance and eligible song numbers with prices.
+- `/reroll 7` previews the current song, cost and number of cleared checks carried over.
+  It neither spends points nor reveals the replacement.
+- `/reroll 7 confirm` buys and reveals the replacement. A changed preview must be repeated.
+  Fully cleared songs cannot be replaced; target-song pending checks must first be
+  confirmed. A song with any cleared completion/star check uses the partial price.
+
+Replacement uses the room's path, alternate, tuning and exclusion rules and requires an
+unassigned song package. Avoid previously rejected packages while unused alternatives
+remain; if those run out, older packages can return. Pool exhaustion never spends points.
+Cleared checks, their rewards and IDs, goal-song designation, star thresholds and song/path
+item ownership stay with the song number. Opening the replacement requires a fresh attempt;
+results from an invalidated old-song attempt cannot earn checks. Other songs' active claims
+and pending rewards remain intact.
+
+The initial mapping stays immutable. Atomic initialize-if-absent purchase revisions on the
+AP server prevent concurrent clients buying the same revision twice. Unique native-earned
+location markers fund the balance independently of mapping revisions; SQLite receipts are
+replayed idempotently after connection failures. Reconnect after a purchase timeout before
+retrying: the purchase may already have been saved. Normal AP save durability applies;
+back up the server save to preserve both purchases and progress. DataStorage follows AP's
+existing trusted-client model, rather than providing an anti-cheat boundary.
+
+**Local runtime-verified:** all **257 packaged tests passed**, including nine native
+Release transport tests and coverage for partial carry-over, replay prevention, pending
+receipts, old attempts, another active song, concurrent clients, lost replies, malformed
+purchases, insufficient funds, schema-7 compatibility and server-save restart recovery.
+Frozen stock Archipelago 0.6.8 GUI purchase/catalog-reload/reconnect smoke passed.
+**Unverified:** real Rocksmith re-roll behavior; follow [the manual test](docs/rerolls-test.md).

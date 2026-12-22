@@ -109,6 +109,24 @@ class GameplayStore(EventStore):
             self.connection.execute("UPDATE attempt_claims SET invalid=COALESCE(invalid,?) WHERE room=? AND mapping=?",
                                     (reason, *scope))
 
+    def invalidate_song(self, scope, location, revision):
+        """Withdraw the replaced song without discarding other songs' claims or receipts."""
+        with self.connection:
+            claims = self.connection.execute(
+                'SELECT session,attempt,allowed,arrangement FROM attempt_claims '
+                'WHERE room=? AND mapping=? AND invalid IS NULL', scope).fetchall()
+            for session, attempt, encoded, arrangement in claims:
+                rows = json.loads(encoded)
+                removed = {row['persistent_id'] for row in rows if row['location_id'] == location
+                           and row.get('reroll_revision', 0) < revision}
+                if arrangement in removed:
+                    self.connection.execute('UPDATE attempt_claims SET invalid=? WHERE session=? AND attempt=?',
+                                            ('Assigned song was re-rolled', session, attempt))
+                elif removed:
+                    allowed = [row for row in rows if row['persistent_id'] not in removed]
+                    self.connection.execute('UPDATE attempt_claims SET allowed=? WHERE session=? AND attempt=?',
+                                            (json.dumps(allowed, sort_keys=True), session, attempt))
+
     def bind(self, session, attempt, arrangement):
         claim = self.claim(session, attempt)
         if claim is None or claim["invalid"]:
@@ -246,7 +264,7 @@ class GameplayRuntime:
         ctx = self.ctx
         if not ctx.assignment_ready or not ctx.server or not ctx.server.socket.open:
             return None, []
-        scope = (ctx.mapping_key, ctx.mapping_hash)
+        scope = (ctx.mapping_key, getattr(ctx, 'gameplay_mapping_hash', None) or ctx.mapping_hash)
         # Freeze local duration with the authorization claim for offline/replayed results.
         # Do not change the room's persisted arrangement mapping or its fingerprint.
         allowed = []
@@ -265,7 +283,9 @@ class GameplayRuntime:
                     resolution = ctx.catalog.resolve(chart['persistent_id'])
                     duration = resolution.matches[0].song_length_s if resolution.status == 'resolved' else None
                     allowed.append({**chart, 'song_length_s': duration, 'completion_pending': completion_pending,
-                                    'accuracy_stars': stars})
+                                    'accuracy_stars': stars,
+                                    'reroll_revision': (ctx.rerolls.song_revisions.get(row['location_id'], 0)
+                                                        if hasattr(ctx, 'rerolls') else 0)})
         return scope, allowed
 
     def ap_connected(self):
@@ -274,9 +294,13 @@ class GameplayRuntime:
         self.store.change_room(storage_key((ctx.server_seed_name, ctx.team, ctx.slot)))
         self.wakeup.set()
 
-    def mapping_changed(self):
+    def mapping_changed(self, location=None, revision=None):
         if self.ctx.mapping_key and self.ctx.mapping_hash:
-            self.store.invalidate_scope((self.ctx.mapping_key, self.ctx.mapping_hash), "Server assignment changed")
+            scope = (self.ctx.mapping_key, getattr(self.ctx, 'gameplay_mapping_hash', None) or self.ctx.mapping_hash)
+            if location is None:
+                self.store.invalidate_scope(scope, 'Server assignment changed')
+            else:
+                self.store.invalidate_song(scope, location, revision)
         self.gate.clear_authorization()
 
     def transport_status(self, status):
@@ -319,13 +343,21 @@ class GameplayRuntime:
 
     def pending_checks(self):
         if self.ctx.mapping_key and self.ctx.mapping_hash:
-            return self.store.checks((self.ctx.mapping_key, self.ctx.mapping_hash)) - self.ctx.checked_locations
+            return self.store.checks((self.ctx.mapping_key, getattr(self.ctx, 'gameplay_mapping_hash', None)
+                                      or self.ctx.mapping_hash)) - self.ctx.checked_locations
         return set()
 
     async def flush(self):
         ctx = self.ctx
         if not ctx.assignment_ready:
             return
+        if hasattr(ctx, 'rerolls'):
+            from .assignments import AssignmentError
+            try:
+                await ctx.rerolls.sync_earnings()
+            except (AssignmentError, TimeoutError) as error:
+                ctx.rerolls.block(error)
+                return
         pending = self.pending_checks()
         allowed = ctx.unlocked_check_locations
         sent = await ctx.check_locations(pending & allowed)

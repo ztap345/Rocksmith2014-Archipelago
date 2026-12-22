@@ -21,13 +21,15 @@ from ..policies import arrangement_filters
 from ..progression import unlocked_locations, validate_progression, song_unlock_name, goal_checks
 from ..accuracy import validate_accuracy, star_checks, unlocked_checks, percent_text
 from ..paths import validate_paths, unlocked_paths
+from ..rerolls import validate_rerolls
+from .rerolls import RerollManager
 
 logger = logging.getLogger("Client")
 
 
 def validate_slot_data(data: object) -> dict:
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2, 3, 4, 5, 6, 7):
-        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–7.")
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in range(1, 9):
+        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–8.")
     arrangement_filters(data)
     policy = data.get("tuning_filter", "all" if data["schema_version"] == 1 else None)
     if not isinstance(policy, str) or policy not in TUNING_FILTERS:
@@ -52,6 +54,7 @@ def validate_slot_data(data: object) -> dict:
     validate_progression(data)
     validate_accuracy(data)
     validate_paths(data)
+    validate_rerolls(data)
     for field in ("excluded_song_keys", "excluded_arrangement_ids"):
         values = data.get(field)
         if not isinstance(values, list) or any(not isinstance(value, str) or not value or value.strip() != value
@@ -75,6 +78,12 @@ def validate_address(address: str) -> str:
 
 
 class RocksmithCommandProcessor(ClientCommandProcessor):
+    @mark_raw
+    def _cmd_reroll(self, arguments: str = '') -> bool:
+        """/reroll: points; /reroll N: preview; /reroll N confirm: buy a replacement."""
+        async_start(self.ctx.rerolls.command(arguments, self.output))
+        return True
+
     @mark_raw
     def _cmd_catalog(self, path: str = "") -> bool:
         """Load an exported catalog JSON: /catalog C:/path/catalog.json. Does not scan game files."""
@@ -131,6 +140,8 @@ class RocksmithContext(CommonContext):
         self.mapping_confirmed = False
         self.mapping_status = "Not connected"
         self.gameplay = None
+        self.rerolls = RerollManager(self)
+        self.gameplay_mapping_hash = None
 
     async def server_auth(self, password_requested=False):
         if password_requested and not self.password:
@@ -195,6 +206,7 @@ class RocksmithContext(CommonContext):
         self.items_synced = False
 
     def on_package(self, cmd, args):
+        self.rerolls.on_package(cmd, args)
         # CommonClient processes authentication, indexed item packets and room updates first.
         if cmd == "Connected":
             self.connection_phase = "Connected"
@@ -228,7 +240,7 @@ class RocksmithContext(CommonContext):
             if (self._mapping_reply_kind == "SetReply"
                     and args.get("rocksmith_request") == self._mapping_reply_token):
                 self._deliver_mapping_reply(args["value"])
-            if self.mapping is not None and args["value"] != self.mapping:
+            if self.mapping is not None and args["value"] != (self.rerolls.base or self.mapping):
                 if self.gameplay:
                     self.gameplay.mapping_changed()
                 self.mapping_confirmed = False
@@ -240,6 +252,8 @@ class RocksmithContext(CommonContext):
             self.gameplay.wakeup.set()
 
     def _reset_assignment(self):
+        self.rerolls.reset()
+        self.gameplay_mapping_hash = None
         self._assignment_generation += 1
         if self._assignment_task:
             self._assignment_task.cancel()
@@ -313,10 +327,12 @@ class RocksmithContext(CommonContext):
                     "rocksmith_request": token,
                 }], "SetReply", token)
             accepted = validate_mapping(value, data, identity)
-            if self.mapping is not None and self.mapping != accepted:
+            if self.mapping is not None and (self.rerolls.base or self.mapping) != accepted:
                 raise AssignmentError("Stored assignment changed; refusing to replace the active mapping.")
             self.mapping = accepted
             self.mapping_hash = digest(accepted)
+            self.gameplay_mapping_hash = self.mapping_hash
+            await self.rerolls.start(accepted)
             self.mapping_confirmed = True
             self.mapping_status = "Restored from server" if restored else "Confirmed by server"
             if self.gameplay:
@@ -417,7 +433,7 @@ class RocksmithContext(CommonContext):
     @property
     def assignment_ready(self):
         return (self.slot is not None and self.slot_data is not None and self.items_synced
-                and self.mapping is not None and self.mapping_confirmed and not self.mapping_error
+                and self.mapping is not None and self.mapping_confirmed and not self.mapping_error and self.rerolls.ready
                 and not local_issues(self.mapping, self.catalog))
 
     def songs_text(self):

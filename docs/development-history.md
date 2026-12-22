@@ -2008,3 +2008,75 @@ runtime validation and item/location balance, while distinguishing AP eligibilit
 physical game restrictions. No investigation findings are claimed by this entry. No
 implementation, native hook/offset, dependency, build, deployment, commit or push was
 authorized or performed. This update changes planning documentation only.
+
+## Point-funded song re-rolls — 0.8.0 candidate
+
+The developer explicitly selected replacement commands ahead of the previous later-feature
+order and approved configurable points, normal/partial costs and replacing partially
+cleared songs. Implemented `/reroll`, `/reroll N` and `/reroll N confirm` in the external
+client. The preview does not reveal the replacement. Fully cleared songs are ineligible;
+partially cleared songs carry over their completion/stars and cost more by default.
+Goal requirements, path/song items, AP IDs/rewards and star thresholds remain unchanged.
+
+**Source-confirmed:** slot-data schema 8 carries four integer options (0–10000):
+`reroll_starting_points=5`, `reroll_points_per_check=1`, `reroll_cost=5`,
+`reroll_partial_cost=10`. Partial cost cannot be below normal cost. Earlier wire schemas
+retain immutable assignment behavior. New single-chart maps also record the source archive
+to distinguish song packages consistently during recovery without requiring a local catalog.
+Replacement reuses established catalog eligibility and avoids assigned packages. Previously
+rejected packages are avoided until unused alternatives run out; exhausted pools never buy.
+
+**Source-confirmed:** stock AP DataStorage has no compare-and-swap. The initial assignment
+therefore remains immutable, and each numbered purchase revision uses atomic initialize-if-
+absent with the parent mapping fingerprint, replacement, carried checks, cost and earned
+funding snapshot. Concurrent proposals for one revision share one server winner. Earnings
+use a grow-only dictionary of native-earned AP location IDs. The original assignment hash
+remains the SQLite receipt scope, preserving pending checks and preventing replay awards
+across replacements. Durable native receipts are replayed idempotently into server earnings;
+no cross-database transaction or framework/server modification is required. Normal AP save
+durability and trusted-client assumptions apply.
+
+Attempts freeze their song's purchase revision inside the existing allowed-row JSON; no
+SQLite schema migration is required. Invalidation withdraws older target-song claims,
+preserving other songs' active claims and pending receipts. Replaying purchase history on
+reconnect preserves attempts started after the purchase, while stale results stay invalid.
+No RSMods source, DLL, TCP protocol, dependency, deployment or real-game assets were changed.
+
+**Local runtime-verified:** the final packaged candidate passed **257 tests** in 73.416s,
+including nine existing native Release TCP harness tests and thirteen new re-roll tests.
+Coverage includes partial carry-over, duplicate/replay prevention, first native-earned
+currency, collection without currency, pending checks, another active song, old results,
+malformed purchases, insufficient funding, package exhaustion/history fallback, concurrent
+clients, a persisted purchase with lost reply, schema-7 compatibility, actual AP save/reload
+and post-purchase active-attempt reconnect recovery. These are automated/simulated results,
+not a tester's Rocksmith confirmation.
+
+Frozen stock Archipelago **0.6.8** GUI smoke passed preview, purchase, catalog reload and
+reconnect using the packaged client in the isolated test installation. Candidate version
+**0.8.0**, based on standalone commit `981a1e7e16953b102d98b2fb78dd299290027fae` plus these
+uncommitted changes. APWorld SHA-256:
+`175632678098961FCAF44629FE70E4F13DC13F979D9294BFC5FD77C8B3B1DC57`.
+Ignored evidence: `build/reroll-tests-final.txt`, `build/rerolls/stock-gui-final.txt` and
+`build/rerolls/stock-result.json`. RSMods working tree was checked and remained clean.
+
+Prepared seed **12369**, room **88178973727380592445**, slot **RerollTest**, isolated
+catalog/YAML under `build/rerolls/`, and [the full manual sequence](rerolls-test.md).
+**Unverified:** real Rocksmith re-roll behavior, pending the developer's manual test.
+No commit, push or installation into the normal player Archipelago installation occurred.
+
+### Re-roll manual validation and real-run preparation
+
+**Runtime-verified, tester-confirmed:** the developer reported following the complete
+re-roll sequence exactly and that everything worked as expected. This covers untouched
+and partial purchases, old-attempt invalidation, point earnings, carried-over checks,
+replay without duplicate points, insufficient funds, saved-room recovery, AP-collected
+checks without currency and fully cleared rejection. Rocksmith, client, server and launcher
+were closed afterwards. Confirmation is attributed to the tester; no independent log or
+ledger audit was performed for this update.
+
+Prepared an ignored real-run YAML under `build/rerolls/live/Players/RocksmithPlayer.yaml`:
+40 songs, three starting songs, ten random completion-only goal songs, three stars at
+60/75/90%, primary Lead only, standard/drop tuning families and default 5/1/5/10 re-roll
+economy. This preserves the earlier live configuration while replacing obsolete option
+names. Use the full local catalog before joining a new room, rather than the three-song
+diagnostic catalog. No commit, push or deployment was performed.

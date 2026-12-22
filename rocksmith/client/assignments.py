@@ -105,6 +105,7 @@ def build_mapping(catalog: Catalog, slot_data: dict, identity: tuple) -> dict:
         "assignments": [
             {"location_id": check["location_id"], "persistent_id": record.persistent_id,
              "song_key": record.song_key, "artist": record.artist, "title": record.title,
+             **({'archive': record.archive} if slot_data['schema_version'] >= 8 else {}),
              "route": record.route, "variant": record.variant,
              **({"tuning": list(record.tuning) if policy != "all" and record.tuning is not None else None}
                 if slot_data["schema_version"] >= 2 else {})}
@@ -149,6 +150,9 @@ def _validate_single_mapping(value, slot_data, identity):
         if key is None or row["persistent_id"] != key or key in seen or key in excluded_ids:
             raise AssignmentError("Stored mapping contains an invalid, repeated or excluded arrangement ID.")
         seen.add(key)
+        if slot_data['schema_version'] >= 8 and (not isinstance(row.get('archive'), str)
+                                                or not row['archive'].strip() or len(row['archive']) > 1024):
+            raise AssignmentError('Stored mapping contains invalid package metadata.')
         if (any(not isinstance(row.get(field), str) or not row[field].strip() or len(row[field]) > 1024
                 for field in ("song_key", "artist", "title"))
                 or row["song_key"] in slot_data["excluded_song_keys"]
@@ -186,7 +190,8 @@ def local_issues(mapping: dict, catalog: Catalog | None) -> dict[int, str]:
             result = catalog.resolve(row["persistent_id"])
             if result.status != "resolved":
                 reason = f"Catalog: {result.status}"
-            elif result.matches[0].song_key != row["song_key"] or result.matches[0].route != row["route"]:
+            elif (result.matches[0].song_key != row["song_key"] or result.matches[0].route != row["route"]
+                  or ('archive' in row and result.matches[0].archive != row['archive'])):
                 reason = "Arrangement identity changed in local catalog"
             elif row.get("tuning") is not None and result.matches[0].tuning != tuple(row["tuning"]):
                 reason = "Arrangement tuning changed or is missing; rescan the local catalog"

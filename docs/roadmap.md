@@ -1,13 +1,14 @@
 # Rocksmith 2014 Archipelago roadmap
 
 This is the canonical shared plan for the APWorld/client and its RSMods integration.
-Last updated December 13, 2026. Use the [README](../README.md) for setup and commands,
+Use the [README](../README.md) for setup and commands,
 and [development history](development-history.md) for investigations and recorded evidence.
 Historical pending-work statements do not override the current decisions here.
 
 ## Current status
 
-Version **0.7.0** is a working prototype for **Windows Steam Rocksmith 2014 Remastered**.
+Version **0.8.0** is runtime-verified, tester-confirmed for **Windows Steam Rocksmith
+2014 Remastered**, including deliberate point-funded song re-rolls.
 The packaged client runs through stock Archipelago 0.6.8. Development uses the pinned
 framework revision in [archipelago-dev.json](../archipelago-dev.json), with Python 3.13.
 Other executable builds, Wine/Proton and fresh-machine distribution remain unverified.
@@ -16,7 +17,8 @@ Other executable builds, Wine/Proton and fresh-machine distribution remain unver
 completion and goal reporting, reconnect/offline/server-save recovery, catalog scan/load,
 accuracy stars, configurable goals, path unlocks and equivalent alternate charts. Both
 client UIs and native Release opt-in telemetry have passed their recorded manual tests.
-The latest packaged suite passed **244 tests**, including nine Release TCP bridge tests.
+The latest candidate packaged suite passed **257 tests**, including nine Release TCP
+bridge tests. Its frozen stock AP 0.6.8 purchase/catalog-reload/reconnect smoke passed.
 Individual claims and test conditions are recorded in the history and linked test guides.
 
 ## Architecture and settled behavior
@@ -25,7 +27,9 @@ Individual claims and test conditions are recorded in the history and linked tes
   read-only native gameplay telemetry, transported over loopback TCP to the client.
   The framework checkout is a pinned development dependency, not a player dependency.
 - Songs are assigned from the player's local catalog on first join. Save the immutable
-  mapping on the AP server; do not reroll it on reconnect or library changes.
+  initial mapping on the AP server; never automatically reassign on reconnect or library
+  changes. Schema-8 rooms add explicit, confirmed `/reroll` purchases in an immutable
+  server journal. Earlier rooms keep their original behavior.
 - Song-specific items unlock songs. Lock state and AP check clearance are independent;
   server-collected checks count as completed, including toward goals.
 - Goals use a fixed required-song set: count 0 or the full song count means all songs;
@@ -45,6 +49,16 @@ Individual claims and test conditions are recorded in the history and linked tes
   behavior and avoid duplicate awards across paths, replays and reconnects.
 
 ## Remaining milestones
+
+**Song re-roll validation complete, tester-confirmed.** The developer selected this ahead of the
+previous later-feature order. Configurable starting points, points per native-earned
+check, normal cost and partial cost are implemented. Partially cleared songs cost more
+by default; fully cleared songs cannot be replaced. Cleared checks, AP IDs/rewards,
+song/path ownership, goals and star thresholds carry over. Active old-song attempts
+are invalidated; other songs' claims and pending receipts survive. Points cannot be
+farmed through replays or AP collection/release. The developer reported following
+[the re-roll sequence](rerolls-test.md) exactly, with all expected results. Broader
+real-run validation is next; this confirmation is attributed to the tester.
 
 Stabilize the current song, path, accuracy-star, goal and recovery features before
 expanding into new gameplay modes. The later-feature sequence below follows that gate.
@@ -104,24 +118,21 @@ turning the current plan into another chronological log.
 
 Current reproduction guides: [Songs UI](songs-ui-test.md), [Catalog UI](catalog-ui-test.md),
 [accuracy stars](accuracy-stars-test.md), [goal configuration](goal-configuration-test.md)
-and [path unlocks](path-unlocks-test.md). Older guides target their recorded rooms/versions.
+and [path unlocks](path-unlocks-test.md). The current candidate uses the
+[re-roll guide](rerolls-test.md). Older guides target their recorded rooms/versions.
 
 ## Later milestones, in order
 
-After stabilizing the current features, preserve this order. This supersedes the earlier
-decision to keep the catalog exclusion generator as the final roadmap feature.
+After validating re-rolls and stabilizing current features, continue with this order.
+The developer explicitly brought song replacement forward; this also supersedes the
+earlier decision to keep the catalog exclusion generator as the final roadmap feature.
 
 1. **Catalog exclusion generator.** Add a filterable Catalog table with song checkboxes
    and export a YAML-ready exclusion list to the clipboard and/or a file. Preserve exact
    song keys, leave existing room assignments unchanged, and agree on arrangement-level
    scope, columns and export actions before implementation.
-2. **Song replacement commands.** Design deliberate replacement of assigned songs.
-   Define command scope/permissions, replacement eligibility, treatment of existing
-   checks and goals, active attempts, and persistence/reconnect behavior before coding.
-   Current automatic-reassignment protections remain unchanged; these commands are not
-   implemented or authorized for implementation by this planning entry.
-3. **Guitarcade minigame investigation.** Investigate potential AP checks and unlocks
-   only after stabilization and both milestones above. Start with existing RSMods
+2. **Guitarcade minigame investigation.** Investigate potential AP checks and unlocks
+   only after stabilization, re-roll validation and the exclusion generator. Start with existing RSMods
    state/results code: identify the active minigame, fresh attempt boundaries, final
    score versus personal best, retries, abandonment, instrument/difficulty differences,
    and signal lifecycle/version compatibility. Assess configurable score checks and

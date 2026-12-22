@@ -9,6 +9,7 @@ from . import components as components
 from .progression import SONG_UNLOCK_IDS, ENCORE_LOCATION_NAME, song_unlock_name
 from .accuracy import thresholds
 from .paths import path_item_name, validate_paths
+from .rerolls import FIELDS as REROLL_FIELDS, validate_rerolls
 
 
 class RocksmithWorld(World):
@@ -39,6 +40,7 @@ class RocksmithWorld(World):
                            if self.options.path_unlocks else [])
         # Validate before generating locations/items; the pool must remain balanced.
         validate_paths(self.fill_slot_data())
+        validate_rerolls(self.fill_slot_data())
 
     def create_regions(self) -> None:
         regions.create_regions(self)
@@ -66,7 +68,8 @@ class RocksmithWorld(World):
     def fill_slot_data(self) -> dict:
         count = self.options.song_check_count.value
         return {
-            "schema_version": 7,
+            "schema_version": 8,
+            **{field: getattr(self.options, field).value for field in REROLL_FIELDS},
             "accuracy_thresholds_bps": list(self.accuracy_thresholds),
             "goal_song_count": len(self.goal_songs),
             "goal_requires_all_accuracy_stars": bool(self.options.goal_requires_all_accuracy_stars.value),

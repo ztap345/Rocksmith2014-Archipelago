@@ -178,6 +178,32 @@ class ExcludedArrangementIds(OptionSet):
         self.value = {key.upper() for key in self.value}
 
 
+class RerollStartingPoints(Range):
+    """Initial re-roll currency, separate from AP hint points."""
+    display_name = 'Re-roll Starting Points'
+    range_start = 0
+    range_end = 10000
+    default = 5
+
+
+class RerollPointsPerCheck(RerollStartingPoints):
+    """Points per first native-earned completion or accuracy-star check. AP collection earns none."""
+    display_name = 'Re-roll Points Per Check'
+    default = 1
+
+
+class RerollCost(RerollStartingPoints):
+    """Cost to replace a song with no cleared checks. Zero allows free re-rolls."""
+    display_name = 'Re-roll Cost'
+    default = 5
+
+
+class RerollPartialCost(RerollStartingPoints):
+    """Cost with some checks cleared; cannot be lower than Re-roll Cost. Cleared checks stay cleared."""
+    display_name = 'Partial Re-roll Cost'
+    default = 10
+
+
 @dataclass
 class RocksmithOptions(PerGameCommonOptions):
     song_check_count: SongCheckCount
@@ -194,3 +220,7 @@ class RocksmithOptions(PerGameCommonOptions):
     starting_paths: StartingPaths
     excluded_song_keys: ExcludedSongKeys
     excluded_arrangement_ids: ExcludedArrangementIds
+    reroll_starting_points: RerollStartingPoints
+    reroll_points_per_check: RerollPointsPerCheck
+    reroll_cost: RerollCost
+    reroll_partial_cost: RerollPartialCost

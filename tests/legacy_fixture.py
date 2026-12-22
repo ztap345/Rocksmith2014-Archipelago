@@ -8,6 +8,8 @@ from Utils import restricted_dumps, restricted_loads
 
 def pre_path_slot_data(data):
     data = deepcopy(data)
+    for key in ('reroll_starting_points', 'reroll_points_per_check', 'reroll_cost', 'reroll_partial_cost'):
+        data.pop(key, None)
     if data['schema_version'] >= 7:
         data['schema_version'] = 6
         data['allowed_variants'] = ['primary', 'alternate'] if data.pop('allow_alternates') else ['primary']

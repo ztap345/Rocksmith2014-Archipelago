@@ -22,6 +22,12 @@ Rocksmith 2014:
   path_unlocks: false
   # Used only with path_unlocks; paths available whenever each song opens.
   starting_paths: [lead]
+  # Separate from AP hint points. First native-earned completion/star checks earn once.
+  reroll_starting_points: 5
+  reroll_points_per_check: 1
+  reroll_cost: 5
+  # Cleared checks carry over when replacing a partially cleared song.
+  reroll_partial_cost: 10
   # Exact song keys and 32-digit arrangement PersistentIDs, not display names.
   excluded_song_keys: []
   excluded_arrangement_ids: []
