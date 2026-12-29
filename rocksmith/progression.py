@@ -60,7 +60,7 @@ def validate_progression(data):
 
 
 def goal_checks(data, location=None):
-    """Required AP-confirmed checks, optionally for one goal song. Old rooms stay completion-only."""
+    """Required completion/star IDs; the client verifies AP clearance and gameplay evidence."""
     from .accuracy import star_checks
 
     goals = set(data.get('goal_locations', []))

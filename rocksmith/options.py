@@ -32,7 +32,8 @@ class GoalSongCount(Range):
     """Number of fixed random goal songs, revealed from the start. Zero means all songs.
 
     A positive count must not exceed Song Check Count. Equal counts also mean all songs.
-    AP-confirmed checks count, including server collection; this is not 'any N songs'.
+    Requires eligible gameplay completions; AP collection alone does not count.
+    This is not 'any N songs'.
     """
 
     display_name = "Goal Song Count"
@@ -46,7 +47,7 @@ class GoalRequiresAllAccuracyStars(Toggle):
 
     The highest configured threshold need not be 100%. With accuracy stars disabled,
     goals require completion only. Optional songs' stars never gate the goal.
-    AP-confirmed star checks count, including server collection.
+    Required stars must be earned in eligible gameplay; AP collection alone does not count.
     """
 
     display_name = "Goal Requires All Accuracy Stars"

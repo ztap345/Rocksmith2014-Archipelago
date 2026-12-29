@@ -24,12 +24,20 @@ from Utils import async_start
 GOLD = (0.95, 0.78, 0.37, 1)
 MUTED = (0.73, 0.76, 0.81, 1)
 GREEN = (0.47, 0.87, 0.67, 1)
-COLUMNS = ((None, 64), (None, 40), (0.7, None), (0.3, None), (None, 40))
+COLUMNS = ((None, 64), (None, 40), (0.6, None), (0.4, None), (None, 40))
 
 
 def aligned_label(text, **kwargs):
     label = Label(text=text, halign='left', valign='middle', padding=(dp(8), dp(4)), **kwargs)
     label.bind(size=lambda widget, size: setattr(widget, 'text_size', size))
+    return label
+
+
+def compact_label():
+    """Wrap only when needed and reserve exactly the rendered text height."""
+    label = Label(size_hint_y=None, font_size=dp(12), halign='left', valign='middle', padding=(0, 0))
+    label.bind(width=lambda widget, width: setattr(widget, 'text_size', (width, None)))
+    label.bind(texture_size=lambda widget, size: setattr(widget, 'height', size[1]))
     return label
 
 
@@ -71,11 +79,23 @@ class SongTableRow(ButtonBehavior, BoxLayout):
         if row.path_details:
             arrangement = BoxLayout(orientation='vertical', padding=(0, dp(4)))
             for line in row.arrangement.splitlines():
-                label = aligned_label(line, font_size=dp(13), color=text_color)
-                label.padding = (dp(8), 0)
-                arrangement.add_widget(label)
+                path, _, state = line.partition(': ')
+                part = BoxLayout(spacing=dp(4), padding=(dp(8), 0))
+                icon = self._icon('lock-open-variant' if state == 'Unlocked' else
+                                  'lock' if state in ('Locked', 'Song locked') else 'minus-circle-outline',
+                                  GREEN if state == 'Unlocked' else muted)
+                icon.size, icon.font_size = (dp(16), dp(16)), dp(16)
+                part.add_widget(icon)
+                tuning = dict(row.path_tunings).get(path) if state != 'Unavailable' else None
+                label = aligned_label(path + (f' · {tuning}' if tuning else ''), font_size=dp(13),
+                                      color=muted if state == 'Unavailable' else text_color,
+                                      shorten=True, shorten_from='right', max_lines=1)
+                label.padding = (0, 0)
+                part.add_widget(label)
+                arrangement.add_widget(part)
         else:
-            arrangement = aligned_label(row.arrangement, font_size=dp(13), color=text_color)
+            arrangement = aligned_label(row.arrangement, font_size=dp(13), color=text_color,
+                                        shorten=True, shorten_from='right', max_lines=1)
         self.add_widget(song_column(arrangement, 3))
         completion = BoxLayout(padding=(dp(6), 0), spacing=dp(4))
         for star in row.stars:
@@ -118,7 +138,7 @@ class RocksmithManager(GameManager):
     def _build_songs_tab(self):
         content = BoxLayout(orientation='vertical', spacing=dp(6), padding=dp(8))
         toolbar = BoxLayout(size_hint_y=None, height=dp(38), spacing=dp(6))
-        self.song_search = TextInput(multiline=False, hint_text='Search songs, artists, arrangements or unlock items')
+        self.song_search = TextInput(multiline=False, hint_text='Search songs, artists, arrangements, tunings or unlock items')
         toolbar.add_widget(self.song_search)
         diagnostics = Button(text='Diagnostics', size_hint_x=None, width=dp(110))
         diagnostics.bind(on_release=lambda _: self._song_popup('Diagnostics', self.ctx.status_text() + '\n\n' + self.ctx.songs_text()))
@@ -136,8 +156,8 @@ class RocksmithManager(GameManager):
         reset.bind(on_release=self._reset_song_filters)
         filters.add_widget(reset)
         content.add_widget(filters)
-        self.song_summary = aligned_label('', size_hint_y=None, height=dp(48), font_size=dp(13))
-        self.song_notice = aligned_label('', size_hint_y=None, height=dp(44), font_size=dp(13))
+        self.song_summary = compact_label()
+        self.song_notice = compact_label()
         horizontal = ScrollView(do_scroll_y=False, bar_width=dp(8))
         table = BoxLayout(orientation='vertical', size_hint_x=None)
         horizontal.bind(width=lambda _, width: setattr(table, 'width', max(dp(720), width)))
@@ -153,8 +173,11 @@ class RocksmithManager(GameManager):
         table.add_widget(self.song_scroll)
         horizontal.add_widget(table)
         content.add_widget(horizontal)
-        content.add_widget(self.song_summary)
-        content.add_widget(self.song_notice)
+        footer = BoxLayout(orientation='vertical', size_hint_y=None, spacing=dp(2))
+        footer.bind(minimum_height=footer.setter('height'))
+        footer.add_widget(self.song_summary)
+        footer.add_widget(self.song_notice)
+        content.add_widget(footer)
         self.add_client_tab('Songs', content)
         self._song_display = None
         self.song_search.bind(text=lambda *_: self._update_songs())
@@ -187,9 +210,11 @@ class RocksmithManager(GameManager):
                                   f'Completed: {sum(row.check == "Completed" for row in rows)}/{len(rows)}'
                                   + (f'  |  Stars: {sum(star.check == "Completed" for star in stars)}/{len(stars)}' if stars else '')
                                   + (f'  |  Goal: {len(self.ctx.completed_goal_songs)}/{len(goals)}'
-                                     f'\nGoal requirement: {self.ctx.goal_requirement_text}' if goals else ''))
+                                     + (' (gameplay + all stars)' if self.ctx.slot_data.get('goal_requires_all_accuracy_stars')
+                                        and self.ctx.slot_data.get('accuracy_thresholds_bps') else ' (gameplay)')
+                                     if goals else ''))
         notice = self.ctx.mapping_error or (self.ctx.mapping_status if not rows else
-                  'Gold rows: goal · Purple rows: optional · Lock: access · Stars: accuracy · Check: completion. Select a row for details.')
+                  'Gold: goal · Purple: optional · Locks: access · Minus: unavailable part · Stars: accuracy · Check: completion · Click a row for details.')
         if rows and not self.ctx.assignment_ready:
             notice = 'Not ready: ' + (self.ctx.mapping_error or self.ctx.mapping_status) + ' Check Diagnostics for details.'
         if rows and not shown:

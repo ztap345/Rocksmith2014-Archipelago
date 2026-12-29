@@ -2080,3 +2080,174 @@ Prepared an ignored real-run YAML under `build/rerolls/live/Players/RocksmithPla
 economy. This preserves the earlier live configuration while replacing obsolete option
 names. Use the full local catalog before joining a new room, rather than the three-song
 diagnostic catalog. No commit, push or deployment was performed.
+
+## Gameplay-only goal correction — 0.8.1 candidate
+
+**Runtime-verified, log-observed:** the real-run client log
+`RocksmithClient_2026_12_22_19_25_26.txt` shows Jeremy completing Kingdom Hearts 2 and
+auto-collecting remaining items at 22:45:38. Rocksmith Song Check 29 was among the
+locations cleared to deliver his items. Zack received Encore Clear at 22:45:40, and
+the Rocksmith client reported goal immediately afterwards. The server advertised
+`collect_mode: auto` and `release_mode: auto`. **Source-confirmed:** AP collection
+registers checks in source worlds, and the previous client counted AP-confirmed checks
+toward goals. The user requested actual gameplay goal requirements while retaining
+AP-collected check indicators and rewards.
+
+**Source-confirmed:** the corrected modern-room gate requires both AP confirmation and
+native-earned completion evidence for every goal song. With the all-stars goal rule,
+required stars also need eligible performances. AP-collected icons remain Completed;
+the separate goal counter excludes them until gameplay evidence exists. Authorization
+keeps AP-cleared goal songs playable/trackable for missing proof, while completion/star
+reward and re-roll-currency accounting remain independent. Existing timing, RR,
+restart, arrangement/path access and counter-validity rules still apply.
+
+SQLite schema 3 adds an idempotent native-goal evidence table committed with completion
+decisions before native ACK. Migration backfills only actual accepted native receipts
+and accepted completion decisions; AP check state is never proof. Grow-only goal markers
+are synchronized to a separate AP DataStorage key scoped by room/slot and initial mapping
+hash, preserving evidence across re-rolls, reconnects, server saves and another client
+without the original ledger once synchronized. Unsynchronized offline evidence still
+requires the local ledger. Shared markers follow AP's existing trusted-client model.
+Outstanding storage reads cancelled by reconnect no longer cancel the reporting loop.
+
+Client/APWorld version is 0.8.1; slot-data schema remains 8. The corrected policy applies
+to schemas 4–8 without changing generated mappings or YAML. Schemas 1–3 keep their
+original behavior. Old clients still apply their old policy; updating cannot undo an
+already reported server goal or released rewards. No native source/protocol, RSMods
+build/deployment, new dependency, commit or push was performed.
+
+**Local runtime-verified:** packaged regression coverage includes 259 tests, with nine
+native Release bridge tests. New cases reproduce production auto-collection across two
+AP slots and restore gameplay proof from an actual server save into a client without
+local receipts. Updated coverage checks AP-collected icons/currency, both goal rules,
+premature Encore items, replay/collection without gameplay credit, ledger upgrade and
+transaction atomicity, reconnect, and re-roll evidence carry-over. Final results are
+recorded in ignored `build/gameplay-goal-tests-final.txt`.
+
+Frozen stock Archipelago 0.6.8 GUI/AP/TCP smoke passed completion-only and all-stars
+goals with simulated native performances: AP-collected icons remained filled, goals
+waited for gameplay, and re-roll balances remained five. Evidence is ignored under
+`build/gameplay-goals/stock-gui-final.txt` and `stock-result.json`.
+Candidate is based on commit `747873cff74e28295473a02a8bb4d8a3b1247935` plus these changes;
+APWorld SHA-256: `74CDF0EAA2F08B48711D6A30FD957A325C1001834E73928EE67D1EF55CAB4D7C`.
+
+Prepared fresh seed 12372, room `06024998764839182683`, slots GameplayGoal/StarGoal,
+and an isolated South Park Theme catalog. See [the manual sequence](gameplay-goals-test.md).
+**Unverified:** real-game validation of this increment. The earlier re-roll guide's final
+manual star grant no longer satisfies an unearned gameplay star requirement in 0.8.1;
+use the new guide for the changed policy. Historical test results above retain their
+original version-specific meaning.
+
+## Compact Songs footer and path icons — combined 0.8.1 candidate
+
+The developer requested implementing two recorded feedback items before testing the
+gameplay-goal fix. **Source-confirmed:** changed only Songs presentation: content-sized
+12dp summary/legend labels with zero internal padding and 2dp footer spacing replace
+fixed 48dp/44dp bands. The goal requirement is inline instead of a forced extra line;
+Diagnostics retains its full wording. Labels wrap and grow with their text, including
+errors. Path status uses the existing open-lock/closed-lock MDIcons, with a minus-circle
+for unavailable parts. Row details/CLI retain text; source path state, permissions,
+assignment, item and check rules are unchanged. No dependency or native changes.
+
+**Local runtime-verified:** 259 packaged tests passed, including nine native Release
+bridge tests, recorded in ignored `build/compact-songs-tests.txt`. Stock Archipelago
+0.6.8 GUI/AP/TCP smoke passed both gameplay-only goal rules using simulated native
+performances. Actual AP item delivery changed the Rhythm icon from closed to open.
+A separate presentation fixture repeated rows to model a 40-song table and included
+an unavailable part. Its screenshots were inspected at 1280×800 and 820×640: the
+footer occupied 32px at both sizes versus the previous 92px reserved for text bands;
+summary, legend and all three path states were readable without clipping. This is
+simulated presentation evidence, not a 40-song real-game run or manual confirmation.
+The initial expanded-catalog smoke selected a locked Bass chart by record order; its
+rejection was correct. The helper was corrected to select Lead explicitly and the
+combined smoke passed. Product code did not need correction for that fixture error.
+
+Ignored evidence: `build/compact-songs/layout-result.json`, `compact-normal.png`,
+`compact-narrow.png`, `stock-result.json` and `stock-gui-final.txt`. Candidate hash
+`18148C4950C71DFE2635FA55EFFE627AFE96C1F16782491028F29AE25A826A97` supersedes the earlier
+0.8.1 candidate hash above. The package includes both gameplay-goal and UI changes.
+
+Prepared fresh combined seed 12373, room `20232059295480813888`, slots GameplayGoal
+and StarGoal, with the three real South Park Theme parts. Updated the same
+[manual guide](gameplay-goals-test.md) to include compact layout and path-icon checks
+before the gameplay-goal sequence. The older goal-only room was preserved. **Unverified:**
+manual combined real-game validation. No deployment, commit or push was performed.
+
+## Inline searchable arrangement tuning — combined 0.8.1 candidate
+
+The developer replaced the planned tuning filter/sort controls with inline tuning beside
+each part and inclusion in the existing search, then requested implementation. They also
+requested leaving tuning blank for unavailable options. **Source-confirmed:** the table
+now renders path/arrangement plus tuning without increasing row height. Distinct alternate
+tunings are deduplicated per path, while details retain every chart ID, variant and tuning.
+The Arrangement column receives slightly more of the flexible table width. Long text
+shortens on a single line, with the full values in details. Unavailable parts retain their
+name/minus icon without any tuning text. Missing metadata on an available chart remains
+explicitly Unknown tuning.
+
+Names derive from standard-relative string offsets: standard/drop families use pitch
+names, custom patterns list their string notes, bass ignores unused strings, and octave
+shifts remain explicit. Pitch calibration is not represented by these labels. Persisted
+tuning is preferred; legacy single-chart maps without it can resolve the exact catalog
+ID for display only. Search includes tuning labels and sharp/flat equivalents/glyphs.
+No new sorting/filter controls, dependencies, native changes, catalog rescan, saved-map,
+authorization, goal, item or reward changes were introduced.
+
+**Local runtime-verified:** 263 packaged tests passed in 86.117s, including nine native
+Release bridge tests and four new focused cases covering standard/drop/bass/custom/
+octave/unknown labels, alternate tunings, locked-path search, enharmonic searches and
+legacy catalog fallback without map mutation. Evidence: ignored `build/tuning-display-tests.txt`.
+Stock Archipelago 0.6.8 GUI/AP/TCP checks passed tuning search, clear/reset results,
+40-row normal/narrow layouts, path icons and both gameplay-goal rules. The screenshots
+were inspected again after hiding unavailable tuning; the footer remains 32px high.
+Early multi-app smoke teardown hit framework Kivy/KivyMD lifecycle errors after functional
+checks; the helpers now run each GUI case in its own process, both closing cleanly.
+
+Final ignored evidence: `build/compact-songs/stock-tuning-final.txt`,
+`stock-tuning-stars.txt`, `stock-result-GameplayGoal.json`, `stock-result-StarGoal.json`,
+`compact-normal.png`, `compact-narrow.png` and `layout-result.json`. Final APWorld hash:
+`C4D11A4A2BF3A9967E0BC6B0D81003753CE368FF4E5D4FF778734C07827775DD`, superseding earlier
+0.8.1 candidate hashes above. The same fresh combined room and guide now include tuning
+display/search checks alongside compact layout, path icons and actual-gameplay goals.
+**Unverified:** manual combined real-game validation. No deployment, commit or push.
+
+## December 29, 2026 — RSMods upstream merge smoke test
+
+**Runtime-verified, tester-confirmed.** The developer reported the smoke sequence
+worked as expected on Windows Steam Remastered. Release Win32 was built from the
+uncommitted merge of `eff7c4aa81fc24e00c5f6f723fcdb35c03e371d7` and
+`b6e66a329138c811ab50516711f2c0a768d36030`, staged tree
+`f5b8654816fb1cfc87731b5ccacbdfe3f113d788`. The deployment script verified
+the DLL and PDB after backing up to `$WORKSPACE/backups/rsmods-20261229-153051-sdcqMU`.
+DLL SHA-256 `D47F35ADF00A0D0BCA1848CB8EC5DF9F7CB7BA33F23425E025B8902F19331872`.
+Game SHA-256 `0D42E2FF3C7AF6843ECB81259CC64F1DDEFA1397B7CE53FDCF0A05D0B61A0DC3`.
+
+**Runtime-verified, log and save audit.** The managed environment ran the packaged
+0.8.1 client against an isolated copy of room 20232059295480813888, slot GameplayGoal.
+With Ultrawide off and quiet telemetry enabled, all three observers installed and
+the client connected on loopback port 53513. South Park Theme Lead attempt 1 ended
+on restart. Riff Repeater invalidated attempt 2. After another restart, attempt 3
+reached review with 33,577 ms active, 127 hits and 10 misses (92.70%). The ledger
+recorded one accepted result and four native checks. The server saved these plus
+Encore and goal status 30. The client logged one Encore Clear. Local evidence is
+under `build/rsmods-smoke-20261229-153051/` and in `RocksmithClient_2026_12_29_15_31_55.txt`.
+
+**Unverified independently** in this capture were exact paused time and reconnect
+recovery. Only one native connection was logged. This smoke run did not exercise
+the separate AP-collected goal sequence. Use a fresh save and ledger for that test.
+
+## Combined 0.8.1 manual test confirmation
+
+**Runtime-verified, tester-confirmed:** after receiving the condensed combined sequence
+and server/client commands, the developer reported, "This is all working." The sequence
+covered compact Songs layout, path icons/unlock feedback, inline tuning/search, AP-cleared
+icons without automatic gameplay-goal completion, actual completion-only and star-required
+goals, unchanged re-roll balances and a saved-room recovery check. The condensed sequence
+used two full song playthroughs; a separate zero-accuracy negative test for the star-required
+slot remained automated coverage. No independent log/ledger audit of this combined run
+was performed for this update; no additional shutdown details were supplied.
+
+Marked the combined milestone and UI feedback items tester-confirmed in the roadmap.
+The separate December 29 merge-smoke evidence above remains distinct. Source tests were
+not repeated for this documentation-only confirmation; the recorded packaged baseline
+remains 263 passing tests. No commit or push was executed by the assistant.

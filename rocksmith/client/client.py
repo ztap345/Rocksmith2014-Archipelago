@@ -23,6 +23,7 @@ from ..accuracy import validate_accuracy, star_checks, unlocked_checks, percent_
 from ..paths import validate_paths, unlocked_paths
 from ..rerolls import validate_rerolls
 from .rerolls import RerollManager
+from .goal_progress import GoalProgress
 
 logger = logging.getLogger("Client")
 
@@ -141,6 +142,7 @@ class RocksmithContext(CommonContext):
         self.mapping_status = "Not connected"
         self.gameplay = None
         self.rerolls = RerollManager(self)
+        self.goals = GoalProgress(self)
         self.gameplay_mapping_hash = None
 
     async def server_auth(self, password_requested=False):
@@ -207,6 +209,11 @@ class RocksmithContext(CommonContext):
 
     def on_package(self, cmd, args):
         self.rerolls.on_package(cmd, args)
+        try:
+            self.goals.on_package(cmd, args)
+        except AssignmentError as error:
+            self.mapping_error = str(error)
+            logger.error(self.mapping_error)
         # CommonClient processes authentication, indexed item packets and room updates first.
         if cmd == "Connected":
             self.connection_phase = "Connected"
@@ -252,6 +259,7 @@ class RocksmithContext(CommonContext):
             self.gameplay.wakeup.set()
 
     def _reset_assignment(self):
+        self.goals.reset()
         self.rerolls.reset()
         self.gameplay_mapping_hash = None
         self._assignment_generation += 1
@@ -333,6 +341,7 @@ class RocksmithContext(CommonContext):
             self.mapping_hash = digest(accepted)
             self.gameplay_mapping_hash = self.mapping_hash
             await self.rerolls.start(accepted)
+            await self.goals.start()
             self.mapping_confirmed = True
             self.mapping_status = "Restored from server" if restored else "Confirmed by server"
             if self.gameplay:
@@ -434,7 +443,7 @@ class RocksmithContext(CommonContext):
     def assignment_ready(self):
         return (self.slot is not None and self.slot_data is not None and self.items_synced
                 and self.mapping is not None and self.mapping_confirmed and not self.mapping_error and self.rerolls.ready
-                and not local_issues(self.mapping, self.catalog))
+                and self.goals.ready and not local_issues(self.mapping, self.catalog))
 
     def songs_text(self):
         if self.mapping_error:
@@ -514,15 +523,16 @@ class RocksmithContext(CommonContext):
                 and self.slot_data['goal_requires_all_accuracy_stars']
                 and self.slot_data.get('accuracy_thresholds_bps')):
             return ('Completion + all accuracy stars (highest: '
-                    + percent_text(self.slot_data['accuracy_thresholds_bps'][-1]) + ')')
-        return 'Completion only'
+                    + percent_text(self.slot_data['accuracy_thresholds_bps'][-1]) + ') — gameplay required')
+        return ('Completion only — gameplay required'
+                if self.slot_data and self.slot_data['schema_version'] >= 4 else 'Completion only')
 
     @property
     def completed_goal_songs(self):
         if not self.slot_data:
             return set()
         return {location for location in self.slot_data.get('goal_locations', [])
-                if goal_checks(self.slot_data, location) <= self.checked_locations}
+                if goal_checks(self.slot_data, location) <= (self.goals.checks & self.checked_locations)}
 
     def status_text(self):
         if self.slot is None:

@@ -148,7 +148,7 @@ class NonlinearGameplayServerTests(GameplayServerTestBase):
         self.assertEqual(self.client.slot_data, data)
         self.assertEqual(self.client.unlocked_song_locations, expected)
 
-    async def test_ap_completed_goal_counts_even_when_locked(self):
+    async def test_ap_completed_goal_does_not_count_even_after_reconnect(self):
         data = self.client.slot_data
         required = set(data['goal_locations'])
         send_items_to(self.host, 0, 1, NetworkItem(ITEM_NAME_TO_ID['Encore Clear'], -1, 0, 1))
@@ -158,8 +158,10 @@ class NonlinearGameplayServerTests(GameplayServerTestBase):
         self.assertFalse(self.client.finished_game)
         # Real AP check registration models server collection; no gameplay receipt is created.
         register_location_checks(self.host, 0, 1, required)
-        await wait_until(lambda: self.host.client_game_state[0, 1] == ClientStatus.CLIENT_GOAL)
-        self.assertEqual(self.host.location_checks[0, 1], required | {data['goal_location_id']})
+        await wait_until(lambda: required <= self.client.checked_locations)
+        await self.runtime.flush()
+        self.assertEqual(self.host.location_checks[0, 1], required)
+        self.assertFalse(self.client.completed_goal_songs)
         self.assertFalse(self.runtime.store.checks((self.client.mapping_key, self.client.mapping_hash)))
         self.assertIn('[Goal song]', self.client.songs_text())
         self.assertIn('[Optional]', self.client.songs_text())
@@ -169,7 +171,7 @@ class NonlinearGameplayServerTests(GameplayServerTestBase):
         await wait_until(lambda: self.client.assignment_ready)
         await self.runtime.flush()
         self.assertEqual(len(self.client.items_received), before)
-        self.assertTrue(self.client.finished_game)
+        self.assertFalse(self.client.finished_game)
 
     async def test_gameplay_completion_uses_song_specific_authorization(self):
         allowed = self.client.unlocked_song_locations
@@ -183,7 +185,7 @@ class NonlinearGameplayServerTests(GameplayServerTestBase):
 class AllSongsGoalServerTests(GameplayServerTestBase):
     modern_progression = True
     player_yaml = ('name: RocksmithPlayer\ngame: Rocksmith 2014\nRocksmith 2014:\n'
-                   '  song_check_count: 3\n  starting_song_count: 1\n')
+                   '  song_check_count: 3\n  starting_song_count: 3\n')
 
     async def test_all_checks_required_and_encore_awarded_once(self):
         data = self.client.slot_data
@@ -194,7 +196,17 @@ class AllSongsGoalServerTests(GameplayServerTestBase):
         self.assertNotIn(data['goal_location_id'], self.host.location_checks[0, 1])
         self.assertFalse(self.client.finished_game)
         register_location_checks(self.host, 0, 1, required[-1:])
+        await wait_until(lambda: set(required) <= self.client.checked_locations)
+        await self.runtime.flush()
+        self.assertFalse(self.client.finished_game)
+        self.assertFalse(self.client.completed_goal_songs)
+        self.assertNotIn(data['goal_location_id'], self.host.location_checks[0, 1])
+        for attempt, row in enumerate(self.client.mapping['assignments'], 1):
+            await self.baseline(attempt - 1)
+            await self.start_attempt(attempt, row['persistent_id'])
+            await self.finish(attempt, row['persistent_id'], attempt)
         await wait_until(lambda: self.host.client_game_state[0, 1] == ClientStatus.CLIENT_GOAL)
+        self.assertFalse(self.runtime.store.checks((self.client.mapping_key, self.client.gameplay_mapping_hash)))
         for _ in range(3):
             await self.runtime.flush()
         self.assertEqual(sum(item.item == ITEM_NAME_TO_ID['Encore Clear']

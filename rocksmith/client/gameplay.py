@@ -57,7 +57,8 @@ class GameplayStore(EventStore):
 
     def __init__(self, path):
         super().__init__(path)
-        if self.connection.execute("PRAGMA user_version").fetchone()[0] not in (0, 1, 2):
+        version = self.connection.execute("PRAGMA user_version").fetchone()[0]
+        if version not in (0, 1, 2, 3):
             self.close()
             raise ValueError("Unsupported gameplay ledger schema; use a compatible client/store.")
         self.connection.executescript("""
@@ -74,8 +75,17 @@ class GameplayStore(EventStore):
             CREATE TABLE IF NOT EXISTS accuracy_decisions (
                 session TEXT NOT NULL, event INTEGER NOT NULL, reason TEXT NOT NULL,
                 hits INTEGER, total INTEGER, PRIMARY KEY(session, event));
-            PRAGMA user_version=2;
+            CREATE TABLE IF NOT EXISTS native_goal_checks (
+                room TEXT NOT NULL, mapping TEXT NOT NULL, location INTEGER NOT NULL,
+                session TEXT NOT NULL, event INTEGER NOT NULL, PRIMARY KEY(room, mapping, location));
         """)
+        if version < 3:
+            with self.connection:
+                self.connection.execute('INSERT OR IGNORE INTO native_goal_checks SELECT * FROM accepted_checks')
+                self.connection.execute('INSERT OR IGNORE INTO native_goal_checks '
+                                        'SELECT room,mapping,location,session,event FROM completion_decisions '
+                                        "WHERE reason='accepted' AND location IS NOT NULL")
+                self.connection.execute('PRAGMA user_version=3')
 
     def claim(self, session, attempt):
         row = self.connection.execute(
@@ -150,18 +160,23 @@ class GameplayStore(EventStore):
         claim = self.claim(session, data.get("attempt_id")) if positive(data.get("attempt_id")) else None
         reason, location = _completion_decision(claim, data)
         awards = set()
+        proof = set()
         accuracy = None
         if location is not None:
+            proof.add(location)
             row = next(row for row in json.loads(claim['allowed']) if row['persistent_id'] == claim['arrangement'])
             if row.get('completion_pending', True):
                 awards.add(location)
             stars = row.get('accuracy_stars', [])
-            if stars:
+            goal_stars = row.get('goal_accuracy_stars', [])
+            if stars or goal_stars:
                 accuracy = final_accuracy(data)
                 _, hits, total = accuracy
                 if hits is not None:
                     awards.update(star['location_id'] for star in stars
                                   if hits * 10000 >= total * star['threshold_bps'])
+                    proof.update(star['location_id'] for star in [*stars, *goal_stars]
+                                 if hits * 10000 >= total * star['threshold_bps'])
         with self.connection:
             self.connection.execute("INSERT INTO completion_decisions VALUES (?,?,?,?,?,?)",
                                     (session, event, reason, claim["room"] if claim else None,
@@ -172,6 +187,9 @@ class GameplayStore(EventStore):
             for award in sorted(awards):
                 self.connection.execute("INSERT OR IGNORE INTO accepted_checks VALUES (?,?,?,?,?)",
                                         (claim["room"], claim["mapping"], award, session, event))
+            for earned in sorted(proof):
+                self.connection.execute('INSERT OR IGNORE INTO native_goal_checks VALUES (?,?,?,?,?)',
+                                        (claim['room'], claim['mapping'], earned, session, event))
         return reason, location, True
 
     def result_checks(self, session, event):
@@ -185,6 +203,10 @@ class GameplayStore(EventStore):
     def checks(self, scope):
         return {row[0] for row in self.connection.execute(
             "SELECT location FROM accepted_checks WHERE room=? AND mapping=?", scope)}
+
+    def goal_checks(self, scope):
+        return {row[0] for row in self.connection.execute(
+            'SELECT location FROM native_goal_checks WHERE room=? AND mapping=?', scope)}
 
 
 class AttemptGate:
@@ -272,7 +294,11 @@ class GameplayRuntime:
         for index, row in enumerate(ctx.mapping['assignments'], 1):
             stars = [star for star in star_checks(ctx.slot_data, index) if star['location_id'] not in ctx.checked_locations]
             completion_pending = row['location_id'] not in ctx.checked_locations
-            if (completion_pending or stars) and row['location_id'] in unlocked:
+            required = goal_checks(ctx.slot_data, row['location_id'])
+            evidence = ctx.goals.checks if hasattr(ctx, 'goals') else set()
+            goal_pending = required - evidence
+            goal_stars = [star for star in star_checks(ctx.slot_data, index) if star['location_id'] in goal_pending]
+            if (completion_pending or stars or goal_pending) and row['location_id'] in unlocked:
                 if 'charts' in row:
                     from .path_assignments import available_charts
                     charts = [chart for chart in available_charts(row, ctx.catalog)
@@ -283,7 +309,7 @@ class GameplayRuntime:
                     resolution = ctx.catalog.resolve(chart['persistent_id'])
                     duration = resolution.matches[0].song_length_s if resolution.status == 'resolved' else None
                     allowed.append({**chart, 'song_length_s': duration, 'completion_pending': completion_pending,
-                                    'accuracy_stars': stars,
+                                    'accuracy_stars': stars, 'goal_accuracy_stars': goal_stars,
                                     'reroll_revision': (ctx.rerolls.song_revisions.get(row['location_id'], 0)
                                                         if hasattr(ctx, 'rerolls') else 0)})
         return scope, allowed
@@ -319,6 +345,8 @@ class GameplayRuntime:
             if new:
                 self.last_decision = (f"Completion stored for AP check {location}" if location is not None
                                       else f"Completion ignored: {reason}")
+                if location is not None and not self.store.result_checks(message['session_id'], message['event_id']):
+                    self.last_decision = 'Eligible gameplay completion recorded; no new AP checks'
                 accuracy = self.store.accuracy_decision(message['session_id'], message['event_id'])
                 if accuracy is not None:
                     status, hits, total = accuracy
@@ -355,6 +383,7 @@ class GameplayRuntime:
             from .assignments import AssignmentError
             try:
                 await ctx.rerolls.sync_earnings()
+                await ctx.goals.sync()
             except (AssignmentError, TimeoutError) as error:
                 ctx.rerolls.block(error)
                 return
@@ -365,10 +394,12 @@ class GameplayRuntime:
             logger.info("Sent AP location checks: %s", sorted(sent))
         goal = ctx.slot_data["goal_location_id"]
         required = goal_checks(ctx.slot_data)
-        if ctx.slot_data['schema_version'] >= 4 and required <= ctx.checked_locations and goal not in ctx.checked_locations:
+        played = ctx.goals.checks if hasattr(ctx, 'goals') else set()
+        eligible = required <= ctx.checked_locations and (ctx.slot_data['schema_version'] < 4 or required <= played)
+        if ctx.slot_data['schema_version'] >= 4 and eligible and goal not in ctx.checked_locations:
             await ctx.check_locations({goal})
         if (goal in ctx.checked_locations and any(item.item == ITEM_NAME_TO_ID["Encore Clear"] for item in ctx.items_received)
-                and required <= ctx.checked_locations
+                and eligible
                 and not ctx.finished_game):
             await ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
             ctx.finished_game = True
@@ -379,6 +410,10 @@ class GameplayRuntime:
             self.wakeup.clear()
             try:
                 await self.flush()
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
+                # Reconnect cancels outstanding storage replies, not this reporting task.
             except (OSError, sqlite3.Error, ConnectionClosed) as error:
                 logger.error("Gameplay reporting will retry: %s", error)
             try:

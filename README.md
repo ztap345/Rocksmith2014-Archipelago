@@ -71,8 +71,8 @@ has been removed: replace `goal: all_songs` with `goal_song_count: 0`, or remove
 `true` to require completion and every configured accuracy star on each goal song.
 Optional songs' stars do not gate the goal. With stars disabled it remains completion-only.
 All configured stars means the highest configured threshold, not necessarily 100%.
-Both completion and star requirements count AP-confirmed checks, including server
-collection; they do not require a separate personal-play record.
+Completion and required stars need eligible gameplay evidence as well as AP confirmation.
+AP-collected checks remain filled and deliver rewards, but do not advance the goal alone.
 
 After the required checks are confirmed, the client clears the separate `Encore`
 location. Its fixed `Encore Clear` item permits goal reporting. Each song check contains
@@ -187,7 +187,7 @@ Keep design decisions there so this README does not become a second planning doc
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.8.0** contains both the generation world and
+`dist/rocksmith.apworld` version **0.8.1** contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1517,3 +1517,50 @@ receipts, old attempts, another active song, concurrent clients, lost replies, m
 purchases, insufficient funds, schema-7 compatibility and server-save restart recovery.
 Frozen stock Archipelago 0.6.8 GUI purchase/catalog-reload/reconnect smoke passed.
 **Unverified:** real Rocksmith re-roll behavior; follow [the manual test](docs/rerolls-test.md).
+
+## Gameplay-only goal correction (0.8.1 candidate)
+
+The real-run log showed another player's auto-collection clearing Rocksmith Song Check 29
+and triggering Encore. Goals now require recorded eligible gameplay completions. If
+`goal_requires_all_accuracy_stars` is enabled, required stars also need eligible native
+performances. AP-collected checks and stars still show Completed and deliver their normal
+rewards; their icons are independent of the gameplay goal counter. Goal songs remain
+trackable after AP collection, without duplicate check rewards or re-roll points.
+
+Gameplay proof is committed with the native result before ACK, persisted in SQLite ledger
+schema 3 and synchronized into the AP room save. Existing native receipt evidence is
+backfilled on upgrade; AP clearance alone is never converted into proof. Proof follows the
+song number across re-rolls and survives client/server restarts or moving to a client with
+no local ledger once synchronized. Keep the local ledger until offline results are synced.
+
+Update the APWorld/client; no DLL rebuild, catalog rescan, YAML change or new dependency is
+required. Slot-data schemas 4–8 use the corrected policy; schema-1–3 behavior is unchanged.
+Earlier clients still apply their previous rules. An update cannot undo an already reported
+server goal or previously released rewards. Use a fresh room for validation.
+
+**Local runtime-verified:** 259 packaged tests passed, including nine Release bridge tests,
+the real AP auto-collection handler across two slots, both goal rules after collection, ledger
+upgrade/atomicity, proof recovery from an actual server save without a local client ledger,
+reconnect and re-roll carry-over. Frozen stock AP 0.6.8 GUI/AP/TCP smoke passed both rules
+with simulated native performances and no duplicate check awards/currency.
+**Runtime-verified, tester-confirmed:** the developer reported the condensed combined
+[gameplay-goal/UI test](docs/gameplay-goals-test.md) working. This confirmation is
+attributed to the tester, without a separate log/ledger audit of that combined run.
+
+The same 0.8.1 candidate includes compact Songs summary/legend text that sizes to its
+content, plus open/closed lock icons for path access and a minus-circle for unavailable
+parts. Full status text stays in details and the CLI. Normal/narrow 40-row stock GUI
+captures showed a 32px footer instead of the previous 92px of reserved text bands.
+Progression rules are unchanged by these presentation changes. Use the combined
+[goal/UI sequence](docs/gameplay-goals-test.md) for manual validation.
+
+Songs also shows tuning beside each arrangement/path and searches tuning names through
+the existing search box. Common standard/drop tunings receive readable names; custom
+patterns show their string notes. Bass uses its four active strings. Different accepted
+alternate tunings remain distinct, with exact chart associations in details. Old single-
+chart maps may use the locally resolved catalog tuning when no tuning was saved. Available
+charts with missing metadata show Unknown tuning; unavailable parts leave tuning blank.
+Labels use string offsets; separate pitch calibration metadata is not shown. Long inline
+labels shorten instead of adding row height, with full values in details. No tuning filter,
+sort, assignment or progression changes were introduced. The packaged suite now passes
+**263 tests**, and stock GUI searches/normal/narrow captures passed with both goal rules.

@@ -6,6 +6,7 @@ from .assignments import AssignmentError, digest, identity_record, _validate_sin
 from .catalog import parse_tuning, tuning_allowed, tuning_family, normalize_id, CatalogError
 from ..policies import arrangement_filters
 from ..paths import PATH_ORDER, path_item_name
+from .tuning import chart_tuning
 
 ALGORITHM = 'sha256-paths-v1'
 
@@ -141,7 +142,7 @@ def path_presentation(row, data, song, owned_paths, song_open, catalog):
         for chart in row['charts']:
             if chart['route'].lower() == path:
                 issue = chart_issue(row, chart, catalog)
-                details.append(f"  {chart['variant'].title()} {chart['route']} — {chart['persistent_id']}"
+                details.append(f"  {chart['variant'].title()} {chart['route']} · {chart_tuning(chart, catalog)} — {chart['persistent_id']}"
                                + (f' — {issue}' if issue else ''))
         if not charts:
             details.append('  No eligible assigned chart is available for this path.')

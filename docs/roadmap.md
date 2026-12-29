@@ -9,6 +9,13 @@ Historical pending-work statements do not override the current decisions here.
 
 Version **0.8.0** is runtime-verified, tester-confirmed for **Windows Steam Rocksmith
 2014 Remastered**, including deliberate point-funded song re-rolls.
+Version **0.8.1** changes goals to require gameplay evidence while retaining AP-collected
+check indicators, compacts the Songs footer, uses icons for path access and displays
+searchable tuning alongside each arrangement. Automated
+validation passed. The December 29 RSMods merge smoke test verified a clean
+0.8.1 completion, all three stars and Encore on Steam Remastered. The combined
+AP-collection, two-goal and UI test has now been reported working by the developer.
+This combined-test confirmation is tester-attributed, without a separate log/ledger audit.
 The packaged client runs through stock Archipelago 0.6.8. Development uses the pinned
 framework revision in [archipelago-dev.json](../archipelago-dev.json), with Python 3.13.
 Other executable builds, Wine/Proton and fresh-machine distribution remain unverified.
@@ -17,8 +24,8 @@ Other executable builds, Wine/Proton and fresh-machine distribution remain unver
 completion and goal reporting, reconnect/offline/server-save recovery, catalog scan/load,
 accuracy stars, configurable goals, path unlocks and equivalent alternate charts. Both
 client UIs and native Release opt-in telemetry have passed their recorded manual tests.
-The latest candidate packaged suite passed **257 tests**, including nine Release TCP
-bridge tests. Its frozen stock AP 0.6.8 purchase/catalog-reload/reconnect smoke passed.
+The latest candidate packaged suite passed **263 tests**, including nine Release TCP
+bridge tests. Frozen stock AP 0.6.8 GUI/AP/TCP goal-gate smoke passed for both goal rules.
 Individual claims and test conditions are recorded in the history and linked test guides.
 
 ## Architecture and settled behavior
@@ -31,10 +38,14 @@ Individual claims and test conditions are recorded in the history and linked tes
   changes. Schema-8 rooms add explicit, confirmed `/reroll` purchases in an immutable
   server journal. Earlier rooms keep their original behavior.
 - Song-specific items unlock songs. Lock state and AP check clearance are independent;
-  server-collected checks count as completed, including toward goals.
+  server-collected checks remain marked completed and deliver their rewards, but no longer
+  satisfy goal requirements without eligible gameplay evidence.
 - Goals use a fixed required-song set: count 0 or the full song count means all songs;
   a smaller positive count selects a fixed random subset. Requiring all configured
   accuracy stars on those songs is optional. This does not necessarily require 100%.
+  Required stars must also be earned through eligible gameplay when that rule is enabled.
+  Gameplay proof persists locally before native ACK and is synchronized to the room save.
+  AP-collected goal songs remain trackable without duplicate rewards or re-roll currency.
 - Path unlocks are optional. Starting paths open with each song; additional permitted
   paths require that song's path items. Accepted alternate charts share path access
   and the song's completion/stars. Bonus/unknown variants are excluded in new rooms.
@@ -49,6 +60,15 @@ Individual claims and test conditions are recorded in the history and linked tes
   behavior and avoid duplicate awards across paths, replays and reconnects.
 
 ## Remaining milestones
+
+**Gameplay-only goals (0.8.1): validation complete, tester-confirmed.** A real run exposed another
+player's auto-collection clearing a remaining goal-song location and triggering Encore.
+The developer requested actual gameplay requirements while retaining AP check clearance.
+The new proof ledger and goal counter are independent of AP-collected icons; existing
+native receipts are preserved, including across re-rolls. Follow the fresh
+[gameplay-goal test](gameplay-goals-test.md). Updating cannot undo an already reported
+server goal or previously released rewards. Slot-data schemas 4–8 use the corrected
+client policy without regenerating their mappings; original schema-1–3 rules are retained.
 
 **Song re-roll validation complete, tester-confirmed.** The developer selected this ahead of the
 previous later-feature order. Configurable starting points, points per native-earned
@@ -78,6 +98,32 @@ expanding into new gameplay modes. The later-feature sequence below follows that
 5. **Further checks, when selected.** Runtime checks remain deferred until their value
    is agreed alongside existing completion/stars. Mastery, score and other game modes
    require their own source investigation and runtime evidence.
+
+## Recorded feedback for the next design pass
+
+- **Path items should provide immediate usable access.** The developer proposed either
+  progressive per-song unlocks or having a Rhythm/Bass unlock also open its song, so a
+  received part is not blocked behind a separate song item. No approach has been selected.
+  Discuss ordering/flexibility, starting-path behavior, redundant song items and item-pool
+  balance before implementation. Current song and path gates remain unchanged.
+- **Path unlock icons — implemented in 0.8.1, tester-confirmed working.** Songs uses
+  open/closed lock icons for path access and a minus-circle for an unavailable part.
+  Text status remains in row details/CLI; song access, completion and stars stay separate.
+- **Tuning beside each arrangement/path — implemented in 0.8.1, tester-confirmed working.**
+  Show labels such as "Lead · E Standard" and "Bass · Drop D". Existing search includes
+  tuning names and equivalent sharp/flat spellings; no tuning filter or sort was added.
+  Different accepted alternate tunings are listed separately on the path line; exact
+  chart/tuning associations remain in row details. Long labels shorten on one line with
+  full values in details. Unavailable parts show no tuning text, as requested; actual
+  unknown metadata on an available chart is labelled Unknown tuning. This replaces
+  the earlier tuning filter/sort request.
+- **Compact Songs summary and legend — implemented in 0.8.1, tester-confirmed working.**
+  Replaced fixed text bands with a tightly spaced, content-sized footer. Goal rule stays
+  inline; full wording remains in Diagnostics. The 40-row stock GUI fixture measured
+  32px total footer height at both 1280×800 and 820×640, versus 92px of prior text bands.
+
+The developer reported the combined [goal/UI test](gameplay-goals-test.md) working.
+The remaining entries are recorded design requests; progression rules are unchanged.
 
 ## Parallel-work candidates
 
