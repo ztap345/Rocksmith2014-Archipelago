@@ -92,20 +92,29 @@ expanding into new gameplay modes. The later-feature sequence below follows that
 3. **DeathLink/death-run design and implementation.** A received death invalidates the
    active attempt until a fresh attempt. Never force Rocksmith to stop, restart or exit.
    Define event sources, ordering against results, reconnect behavior and player feedback.
-4. **In-game attempt-validity indicator.** Make AP eligibility and invalidation visible.
-   Investigate existing RSMods overlay facilities and agree on the client/native status
-   interface first. The current read-only bridge does not accept UI/gameplay commands.
+4. **In-game attempt-validity indicator — implemented, awaiting in-game validation.**
+   RSMods 2.1 displays the current AP attempt state and a short reason below the optional
+   timer and accuracy readouts. The Python client and native loopback bridge negotiate
+   `attempt_status_v1` on the existing telemetry connection. Status is display only
+   and expires after three seconds. An authorized attempt can stay eligible during an
+   AP server outage. Validate restart, pause, Riff Repeater, locked songs and paths,
+   both disconnect cases, and readability while playing before shipping.
 5. **Further checks, when selected.** Runtime checks remain deferred until their value
    is agreed alongside existing completion/stars. Mastery, score and other game modes
    require their own source investigation and runtime evidence.
 
 ## Recorded feedback for the next design pass
 
-- **Path items should provide immediate usable access.** The developer proposed either
-  progressive per-song unlocks or having a Rhythm/Bass unlock also open its song, so a
-  received part is not blocked behind a separate song item. No approach has been selected.
-  Discuss ordering/flexibility, starting-path behavior, redundant song items and item-pool
-  balance before implementation. Current song and path gates remain unchanged.
+- **Progressive per-song unlocks — selected design, not implemented.** When enabled,
+  the first unlock opens the song with its configured primary/starting path set
+  (`starting_paths`). Each subsequent copy opens one remaining allowed path in the
+  fixed priority Lead → Rhythm → Bass, skipping paths already in the starting set or
+  excluded from `allowed_paths`. Example: starting Bass gives Bass → Lead → Rhythm;
+  starting Lead+Bass gives Lead+Bass → Rhythm. Initial starting songs begin with that
+  first stage already open. Alternates continue to share their path's access and the
+  song's completion/stars. Custom ordering or a reverse-order flag is deferred.
+  Model item counts and missing-part handling before implementation, and preserve
+  existing-room behavior. Current song/path gates have not been changed by this design.
 - **Path unlock icons — implemented in 0.8.1, tester-confirmed working.** Songs uses
   open/closed lock icons for path access and a minus-circle for an unavailable part.
   Text status remains in row details/CLI; song access, completion and stars stay separate.

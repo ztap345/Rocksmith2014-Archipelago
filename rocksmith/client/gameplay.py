@@ -14,10 +14,23 @@ from ..accuracy import final_accuracy, star_checks
 from ..progression import goal_checks
 from .assignments import storage_key
 from .catalog import normalize_id
-from .telemetry import EventStore, run as receive_telemetry
+from .telemetry import ATTEMPT_STATUS_CAPABILITY, PROTOCOL, EventStore, run as receive_telemetry
 from .catalog_storage import default_gameplay_path
 
 logger = logging.getLogger("Client")
+
+HUD_INACTIVE_REASONS = {"unassigned", "no_objectives"}
+HUD_CLAIM_REASONS = {
+    "Arrangement changed during attempt": "arrangement_changed",
+    "AP room changed": "room_changed",
+    "Assigned song was re-rolled": "rerolled",
+    "Native result journal gap": "journal_gap",
+}
+HUD_NATIVE_REASONS = {
+    "riff_repeater_opened": "riff_repeater",
+    "unobserved_start": "unobserved_start",
+    "sampling_gap": "sampling_gap",
+}
 
 
 def positive(value, zero=False):
@@ -216,27 +229,43 @@ class AttemptGate:
     deliberately conservative: wait for readiness and then launch/restart the song.
     """
 
-    def __init__(self, store, authorization):
+    def __init__(self, store, authorization, hud_access=None):
         self.store, self.authorization = store, authorization
+        self.hud_access = hud_access
         self.reset()
 
     def reset(self):
         self.previous_id = None
         self.previous_scope = None
         self.previous_allowed = []
+        self.hud_enabled = False
+        self.previous_access = None
+        self.start_reasons = {}
+        self.hud_start_sampled = False
+        self.hud_arrangement = None
+        self.journal_gap_attempt = None
 
     def clear_authorization(self):
         self.previous_scope, self.previous_allowed = None, []
+        self.previous_access = None
 
     def observe(self, message):
         kind, session = message["type"], message["session_id"]
         if kind == "hello":
             self.reset()
+            capabilities = message.get("capabilities")
+            self.hud_enabled = (self.hud_access is not None and isinstance(capabilities, list)
+                                and ATTEMPT_STATUS_CAPABILITY in capabilities)
             return None
         if kind == "gap":
             self.store.invalidate_session(session, "Native result journal gap")
+            self.journal_gap_attempt = self.previous_id
             self.previous_id = None
             self.previous_allowed = []
+            self.previous_access = None
+            self.start_reasons = {}
+            self.hud_start_sampled = False
+            self.hud_arrangement = None
             return None
         if kind == "result":
             return self.store.decide(message)
@@ -246,10 +275,28 @@ class AttemptGate:
         attempt = data.get("attempt", {})
         attempt_id, elapsed = attempt.get("id"), data.get("elapsed_ms")
         if data.get("status") != "observing" or not positive(attempt_id, True) or not positive(elapsed, True):
-            self.previous_id, self.previous_allowed, self.previous_scope = None, [], None
+            self.previous_id = None
+            self.clear_authorization()
+            self.start_reasons = {}
+            self.hud_start_sampled = False
+            self.hud_arrangement = None
             return None
         scope, allowed = self.authorization()
         new_attempt = self.previous_id is not None and attempt_id > self.previous_id
+        if self.hud_enabled:
+            access = self.hud_access(allowed) if scope else None
+            if attempt_id != self.previous_id or attempt.get("open") is not True:
+                self.start_reasons = {}
+                self.hud_start_sampled = False
+                self.hud_arrangement = None
+                if new_attempt and scope and scope == self.previous_scope and self.previous_access is not None:
+                    self.start_reasons = {
+                        chart: access[chart] if access.get(chart) == self.previous_access.get(chart)
+                        else "unobserved_start"
+                        for chart in access.keys() | self.previous_access.keys()
+                    }
+                    self.hud_start_sampled = True
+            self.previous_access = access
         if new_attempt and attempt.get("open") is True and attempt.get("eligible") is True and scope == self.previous_scope:
             before = {(row["location_id"], row['persistent_id']) for row in self.previous_allowed}
             eligible = [row for row in allowed if (row["location_id"], row['persistent_id']) in before]
@@ -267,6 +314,8 @@ class AttemptGate:
                     and type(chart) in (int, float) and math.isfinite(chart) and chart >= 0):
                 arrangement = normalize_id(data.get("identity", {}).get("arrangement_id"))
                 if arrangement:
+                    if self.hud_enabled and self.hud_arrangement is None:
+                        self.hud_arrangement = arrangement
                     self.store.bind(session, attempt_id, arrangement)
         self.previous_id, self.previous_scope, self.previous_allowed = attempt_id, scope, allowed
         return None
@@ -276,7 +325,8 @@ class GameplayRuntime:
     def __init__(self, ctx, path=None, port=53513):
         self.ctx, self.port = ctx, port
         self.store = GameplayStore(Path(path) if path is not None else default_gameplay_path())
-        self.gate = AttemptGate(self.store, self.authorization)
+        self.gate = AttemptGate(self.store, self.authorization, self.hud_access)
+        self.last_confirmed_scope = None
         self.wakeup = asyncio.Event()
         self.status = f"Waiting for Rocksmith on 127.0.0.1:{port}"
         self.last_decision = ""
@@ -313,6 +363,88 @@ class GameplayRuntime:
                                     'reroll_revision': (ctx.rerolls.song_revisions.get(row['location_id'], 0)
                                                         if hasattr(ctx, 'rerolls') else 0)})
         return scope, allowed
+
+    def hud_access(self, allowed):
+        """Describe excluded charts at a ready sample using the same mapping as authorization."""
+        from .path_assignments import available_charts
+
+        ctx = self.ctx
+        authorized = {row["persistent_id"] for row in allowed}
+        unlocked = ctx.unlocked_song_locations
+        reasons = {}
+        for index, row in enumerate(ctx.mapping["assignments"], 1):
+            song_open = row["location_id"] in unlocked
+            paths = ctx.song_paths(index) if "charts" in row else None
+            available = ({chart["persistent_id"] for chart in available_charts(row, ctx.catalog)}
+                         if paths is not None and song_open else set())
+            for chart in row.get("charts", (row,)):
+                pid = chart["persistent_id"]
+                if pid in authorized:
+                    reasons[pid] = "none"
+                elif not song_open:
+                    reasons[pid] = "song_locked"
+                elif paths is not None and pid not in available:
+                    reasons[pid] = "catalog_unavailable"
+                elif paths is not None and chart["route"].lower() not in paths:
+                    reasons[pid] = "path_locked"
+                else:
+                    reasons[pid] = "no_objectives"
+        return reasons
+
+    def _hud_decision(self, message):
+        data = message["data"]
+        attempt = data["attempt"]
+        if attempt.get("eligible") is not True or attempt.get("invalid_reason") != "none":
+            return "invalid", HUD_NATIVE_REASONS.get(str(attempt.get("invalid_reason")), "telemetry_fault")
+        session, attempt_id = message["session_id"], attempt["id"]
+        claim = self.store.claim(session, attempt_id)
+        if claim and claim["invalid"] and claim["invalid"] != "Arrangement was not assigned and unlocked at attempt start":
+            return "invalid", HUD_CLAIM_REASONS.get(claim["invalid"], "unobserved_start")
+        if attempt_id == self.gate.journal_gap_attempt:
+            return "invalid", "journal_gap"
+        if claim and not claim["invalid"] and claim["arrangement"]:
+            # The gate samples authorization before each HUD reply. An open socket
+            # can still be waiting for login, the assignment or the re-roll journal.
+            server = self.ctx.server
+            if server and server.socket.open and self.gate.previous_scope is None:
+                return "pending", "identifying"
+            if self.last_confirmed_scope is None:
+                return "pending", "identifying"
+            room, mapping = self.last_confirmed_scope
+            if claim["room"] != room:
+                return "invalid", "room_changed"
+            if claim["mapping"] != mapping:
+                return "invalid", "unobserved_start"
+            row = next((row for row in json.loads(claim["allowed"])
+                        if row["persistent_id"] == claim["arrangement"]), None)
+            duration = row.get("song_length_s") if row else None
+            if type(duration) not in (int, float) or not math.isfinite(duration) or duration <= 0:
+                return "invalid", "catalog_unavailable"
+            return "valid", "none"
+        if claim and not claim["invalid"]:
+            return "pending", "identifying"
+        if not self.gate.hud_start_sampled:
+            return "invalid", "unobserved_start"
+        if not self.gate.hud_arrangement:
+            return "pending", "identifying"
+        reason = self.gate.start_reasons.get(self.gate.hud_arrangement, "unassigned")
+        return ("inactive", reason) if reason in HUD_INACTIVE_REASONS else (
+            "invalid", "unobserved_start" if reason == "none" else reason)
+
+    def attempt_status(self, message):
+        data = message["data"]
+        attempt = data.get("attempt", {})
+        if (data.get("status") != "observing" or attempt.get("open") is not True
+                or not positive(attempt.get("id"))):
+            return None
+        state, reason = self._hud_decision(message)
+        server = self.ctx.server
+        return {
+            "type": "attempt_status", "protocol": PROTOCOL, "session_id": message["session_id"],
+            "attempt_id": attempt["id"], "snapshot_id": message["snapshot_id"],
+            "state": state, "reason": reason,
+            "ap_connected": bool(server and server.socket.open and self.ctx.slot is not None),
+        }
 
     def ap_connected(self):
         ctx = self.ctx
@@ -359,11 +491,17 @@ class GameplayRuntime:
             self.last_decision = "Telemetry journal gap: restart the song for a new eligible attempt"
             logger.warning(self.last_decision)
         elif message["type"] == "snapshot":
+            # Keep the last confirmed base mapping across an outage. A later
+            # assignment replaces it even if the room key stayed the same.
+            if self.gate.previous_scope is not None:
+                self.last_confirmed_scope = self.gate.previous_scope
             attempt = message["data"].get("attempt", {})
             if attempt.get("open") is True and positive(attempt.get("id")):
-                claim = self.store.claim(message["session_id"], attempt["id"])
-                if claim and not claim["invalid"] and claim["arrangement"]:
+                state, _ = self._hud_decision(message)
+                if state == "valid":
                     self.status = f"Tracking eligible attempt {attempt['id']}"
+                elif state == "pending":
+                    self.status = "Checking current attempt eligibility"
                 else:
                     self.status = "Current attempt is not armed; launch/restart after the client is ready"
             else:
@@ -425,7 +563,8 @@ class GameplayRuntime:
         self.tasks = [
             asyncio.create_task(receive_telemetry(
                 port=self.port, store=self.store, catalog=None, verbose=False,
-                observer=self.observe, diagnostic=False, status=self.transport_status),
+                observer=self.observe, diagnostic=False, status=self.transport_status,
+                attempt_status=self.attempt_status),
                 name="Rocksmith telemetry receiver"),
             asyncio.create_task(self.reporting_loop(), name="Rocksmith AP check reporting"),
         ]

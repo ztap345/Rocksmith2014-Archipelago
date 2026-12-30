@@ -1027,16 +1027,26 @@ No existing catalog or receipt database is moved automatically. Use `--event-sto
 an existing database path to preserve its deduplication history. `logs/` and `local-data/`
 are ignored by Git. Keep personal exports and runtime artifacts out of source commits.
 
-`tools/dev.py test` includes the migrated catalog and receiver tests. Nine transport tests
+`tools/dev.py test` includes the migrated catalog and receiver tests. The native transport and HUD tests
 require the separately built RSMods native harness and explicitly skip when it is absent:
 
 ```bash
 RSMODS_BRIDGE_TEST_EXE='C:/path/to/TelemetryBridgeHarness.exe' py -3.13 tools/dev.py test
 ```
 
-The harness source remains in `RSMods/DLL/Mods/Tests/GameplayTelemetryBridgeHarness.cpp`;
-it exercises the real bridge without loading the game. Pure Python tests can also run
-without an Archipelago environment:
+The harness exercises the real bridge, HUD publisher and HUD registry without loading
+the game. Build it in a scratch directory from an x86 Visual Studio developer PowerShell
+with `$dll` pointing to the RSMods checkout's `DLL` directory.
+
+```powershell
+cl /nologo /std:c++20 /EHsc /W4 /WX /O2 /DNDEBUG /DTELEMETRY_BRIDGE_STANDALONE `
+  "$dll/Mods/GameplayTelemetryBridge.cpp" "$dll/Mods/Tests/GameplayTelemetryBridgeHarness.cpp" `
+  "$dll/Mods/GameplayTelemetryHud.cpp" "$dll/Framework/HudRegistry.cpp" `
+  "$dll/Framework/ModContext.cpp" "$dll/Framework/SettingsStore.cpp" `
+  "$dll/Framework/SettingsSchema.cpp" /Fe:TelemetryBridgeHarness.exe
+```
+
+Pure Python tests can also run without an Archipelago environment.
 
 ```bash
 py -3.13 -m unittest discover -s tests -p test_catalog.py -v

@@ -20,6 +20,7 @@ else:  # Keep the diagnostic receiver usable directly with the standard library.
     from catalog import Catalog, CatalogError
 
 PROTOCOL = 1
+ATTEMPT_STATUS_CAPABILITY = "attempt_status_v1"
 DEFAULT_PORT = 53513
 MAX_LINE = 65536
 DEFAULT_STORE = Path("logs") / "rocksmith-ipc.sqlite3"
@@ -147,10 +148,14 @@ def resolved_data(data: dict[str, Any], catalog: Catalog | None) -> dict[str, An
 
 async def connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, store: EventStore,
                      catalog: Catalog | None = None, verbose: bool = False, observer=None,
-                     diagnostic: bool = True) -> None:
+                     diagnostic: bool = True, attempt_status=None) -> None:
     session = Session(store)
-    writer.write(json.dumps({"type": "hello", "protocol": PROTOCOL, "client": "rocksmith-diagnostic"}).encode() + b"\n")
+    hello = {"type": "hello", "protocol": PROTOCOL, "client": "rocksmith-diagnostic"}
+    if attempt_status is not None:
+        hello.update(client="rocksmith-archipelago", capabilities=[ATTEMPT_STATUS_CAPABILITY])
+    writer.write(json.dumps(hello).encode() + b"\n")
     await asyncio.wait_for(writer.drain(), timeout=5)
+    hud_negotiated = False
     last_display = 0.0
     last_state = None
     while True:
@@ -162,6 +167,11 @@ async def connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
             return
         message = decode_line(line)
         acknowledgment, inserted = session.consume(message)
+        kind = message["type"]
+        if kind == "hello":
+            capabilities = message.get("capabilities")
+            hud_negotiated = (attempt_status is not None and isinstance(capabilities, list)
+                              and ATTEMPT_STATUS_CAPABILITY in capabilities)
         if observer:
             # Gameplay decisions/outbox must be durable before acknowledging a result.
             # Call on replay too: a crash may have committed the raw receipt before the decision.
@@ -169,9 +179,13 @@ async def connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
         if acknowledgment:
             writer.write(json.dumps(acknowledgment).encode() + b"\n")
             await asyncio.wait_for(writer.drain(), timeout=5)
+        if hud_negotiated and kind == "snapshot":
+            status = attempt_status(message)
+            if status is not None:
+                writer.write(json.dumps(status).encode() + b"\n")
+                await asyncio.wait_for(writer.drain(), timeout=5)
         if not diagnostic:
             continue
-        kind = message["type"]
         if kind == "hello":
             print(f"[ipc] connected session={session.session_id} acknowledged={message['acknowledged_through']}", flush=True)
         elif kind == "gap":
@@ -200,14 +214,14 @@ async def connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
 
 
 async def run(port: int, store: EventStore, catalog: Catalog | None, verbose: bool,
-              observer=None, diagnostic: bool = True, status=None) -> None:
+              observer=None, diagnostic: bool = True, status=None, attempt_status=None) -> None:
     last_error = None
     while True:
         writer = None
         try:
             reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port, limit=MAX_LINE), timeout=5)
             last_error = None
-            await connection(reader, writer, store, catalog, verbose, observer, diagnostic)
+            await connection(reader, writer, store, catalog, verbose, observer, diagnostic, attempt_status)
             if diagnostic:
                 print("[ipc] disconnected; waiting to reconnect", flush=True)
         except (OSError, TimeoutError, ProtocolError, sqlite3.Error) as error:

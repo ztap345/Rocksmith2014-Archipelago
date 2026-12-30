@@ -125,8 +125,10 @@ class Harness:
         self.process.stdin.write(command + "\n")
         self.process.stdin.flush()
         if command != "stop":
+            reply = self.process.stdout.readline().strip() if command.startswith("hud") else None
             if self.process.stdout.readline().strip() != "DONE":
                 raise RuntimeError("native harness command failed")
+            return reply
 
     def connect(self):
         deadline = time.monotonic() + 3
@@ -180,6 +182,81 @@ class TestNativeTelemetryBridge(unittest.TestCase):
 
     def tearDown(self):
         self.harness.stop()
+
+    def wait_for_hud(self, expected):
+        deadline = time.monotonic() + 2
+        while (actual := self.harness.command("hud")) != expected:
+            if time.monotonic() >= deadline:
+                self.fail(f"Expected HUD status {expected!r}, got {actual!r}")
+            time.sleep(0.01)
+
+    def test_hud_status_is_scoped_to_sent_snapshot_and_connection(self):
+        self.harness.command("attempt")
+        with self.harness.connect() as connection, connection.makefile("rb") as stream:
+            send(connection, {"type": "hello", "protocol": 1, "capabilities": ["attempt_status_v1"]})
+            hello, current, result = read(stream), read(stream), read(stream)
+            self.assertEqual(hello["capabilities"], ["attempt_status_v1"])
+            session = hello["session_id"]
+            status = {"type": "attempt_status", "protocol": 1, "session_id": session,
+                      "attempt_id": 1, "snapshot_id": current["snapshot_id"],
+                      "state": "valid", "reason": "none", "ap_connected": False}
+            send(connection, status)
+            self.wait_for_hud("20=AP Eligible|30=Server offline|")
+            self.assertEqual(self.harness.command("hud-rr"), "20=AP Invalid|30=Riff Repeater opened|")
+            self.assertEqual(self.harness.command("hud-review"), "")
+            self.harness.command("restart")
+            restarted = read(stream)
+            self.assertEqual(self.harness.command("hud"), "20=AP Checking|")
+            send(connection, status)
+            # A result ACK acts as a barrier for the preceding rejected status.
+            send(connection, {"type": "ack", "protocol": 1, "session_id": session,
+                              "event_id": result["event_id"]})
+            self.harness.command("result")
+            self.assertEqual(read(stream)["event_id"], 2)
+            self.assertEqual(self.harness.command("hud"), "20=AP Checking|")
+
+            send(connection, {**status, "attempt_id": 2, "snapshot_id": restarted["snapshot_id"]})
+            self.wait_for_hud("20=AP Eligible|30=Server offline|")
+            send(connection, {**status, "attempt_id": 2, "snapshot_id": restarted["snapshot_id"],
+                              "ap_connected": True})
+            send(connection, {"type": "ack", "protocol": 1, "session_id": session, "event_id": 2})
+            self.harness.command("result")
+            self.assertEqual(read(stream)["event_id"], 3)
+            send(connection, {"type": "ack", "protocol": 1, "session_id": session, "event_id": 3})
+            self.assertEqual(self.harness.command("hud"), "20=AP Eligible|30=Server offline|")
+            self.assertEqual(self.harness.command("hud-expired"), "20=AP Unavailable|")
+        self.wait_for_hud("20=AP Unavailable|30=Client disconnected|")
+        with self.harness.connect() as connection:
+            stream, hello = negotiate(connection)
+            self.assertNotIn("capabilities", hello)
+            self.assertEqual(self.harness.command("hud"), "")
+            stream.close()
+
+    def test_gap_clears_eligibility_and_rejects_in_flight_status(self):
+        self.harness.command("attempt")
+        with self.harness.connect() as connection, connection.makefile("rb") as stream:
+            send(connection, {"type": "hello", "protocol": 1, "capabilities": ["attempt_status_v1"]})
+            hello, current, result = read(stream), read(stream), read(stream)
+            base = {"protocol": 1, "session_id": hello["session_id"]}
+            status = {**base, "type": "attempt_status", "attempt_id": 1, "state": "valid",
+                      "reason": "none", "ap_connected": True}
+            send(connection, {**status, "snapshot_id": current["snapshot_id"]})
+            self.wait_for_hud("20=AP Eligible|")
+            self.harness.command("attempt")
+            in_flight = read(stream)
+            self.harness.command("burst")
+            send(connection, {**base, "type": "ack", "event_id": result["event_id"]})
+            self.assertEqual(read(stream)["type"], "gap")
+            retained = read(stream)
+            self.assertEqual(self.harness.command("hud"), "20=AP Invalid|30=Result history lost|")
+            send(connection, {**status, "snapshot_id": in_flight["snapshot_id"]})
+            send(connection, {**base, "type": "ack", "event_id": retained["event_id"]})
+            self.assertEqual(read(stream)["event_id"], retained["event_id"] + 1)
+            self.assertEqual(self.harness.command("hud"), "20=AP Invalid|30=Result history lost|")
+            self.harness.command("restart")
+            restarted = read(stream)
+            send(connection, {**status, "snapshot_id": restarted["snapshot_id"], "attempt_id": 2})
+            self.wait_for_hud("20=AP Eligible|")
 
     def test_unacknowledged_result_replays_and_acknowledged_result_does_not(self):
         with self.harness.connect() as connection:
@@ -290,14 +367,20 @@ class TestNativeTelemetryBridge(unittest.TestCase):
             self.harness.process.wait(timeout=2)
             self.assertLess(time.monotonic() - started, 1.5)
 
-    def test_python_receiver_stores_and_acknowledges_native_result(self):
+    def test_python_receiver_sends_hud_status_and_acknowledges_native_result(self):
+        def attempt_status(message):
+            return {"type": "attempt_status", "protocol": 1, "session_id": message["session_id"],
+                    "attempt_id": message["data"]["attempt"]["id"], "snapshot_id": message["snapshot_id"],
+                    "state": "valid", "reason": "none", "ap_connected": True}
+
         async def receive(store):
             reader, writer = await asyncio.open_connection("127.0.0.1", self.harness.port, limit=65536)
-            task = asyncio.create_task(receive_connection(reader, writer, store))
+            task = asyncio.create_task(receive_connection(reader, writer, store, attempt_status=attempt_status))
             try:
                 async with asyncio.timeout(3):
                     while store.connection.execute("SELECT count(*) FROM results").fetchone()[0] != 1:
                         await asyncio.sleep(0.01)
+                    self.wait_for_hud("20=AP Eligible|")
                     await asyncio.sleep(0.1)
             finally:
                 writer.close()
@@ -310,6 +393,7 @@ class TestNativeTelemetryBridge(unittest.TestCase):
         # Wait for asynchronous listener startup before asyncio opens a connection.
         with self.harness.connect():
             pass
+        self.harness.command("attempt")
         with TemporaryDirectory() as directory:
             store = EventStore(Path(directory) / "events.sqlite3")
             try:

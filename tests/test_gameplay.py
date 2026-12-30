@@ -3,10 +3,11 @@ import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from worlds.rocksmith.client.gameplay import AttemptGate, GameplayStore
+from worlds.rocksmith.client.gameplay import AttemptGate, GameplayRuntime, GameplayStore
 from worlds.rocksmith.client.telemetry import connection
 
 PID = "1" * 32
@@ -51,6 +52,72 @@ class AttemptPolicyTests(unittest.TestCase):
     def arm(self):
         self.gate.observe(snapshot())
         self.gate.observe(snapshot(1, 1000, open=True))
+
+    def test_hud_lock_at_start_restart_offline_pause_and_invalidation(self):
+        ctx = SimpleNamespace(server=SimpleNamespace(socket=SimpleNamespace(open=True)), slot=1,
+                              mapping={"assignments": ROWS}, unlocked_song_locations=set())
+        runtime = GameplayRuntime(ctx, self.path.with_name("hud.sqlite3"))
+        self.addCleanup(runtime.store.close)
+        runtime.gate.authorization = lambda: (
+            (SCOPE, ROWS if ctx.unlocked_song_locations else []) if ctx.server.socket.open else (None, []))
+        runtime.observe({**hello(), "capabilities": ["attempt_status_v1"]})
+
+        def check(message, state, reason, online=True):
+            runtime.observe(message)
+            status = runtime.attempt_status(message)
+            self.assertEqual((status["state"], status["reason"], status["ap_connected"]),
+                             (state, reason, online))
+
+        runtime.observe(snapshot())
+        check(snapshot(1, 1000, open=True), "invalid", "song_locked")
+        ctx.unlocked_song_locations.add(101)
+        check(snapshot(1, 1500, open=True), "invalid", "song_locked")
+        check(snapshot(2, 2000, open=True), "valid", "none")
+        ctx.server.socket.open = False
+        check(snapshot(2, 2500, open=True, menu="LearnASong_Pause"), "valid", "none", False)
+        check(snapshot(2, 3000, open=True, eligible=False, rr=True), "invalid", "riff_repeater", False)
+        self.assertIsNone(runtime.attempt_status(snapshot(2, 3500)))
+
+    def test_hud_reconnect_waits_for_matching_confirmed_base_mapping(self):
+        chart = SimpleNamespace(song_length_s=1.5)
+        ctx = SimpleNamespace(server=SimpleNamespace(socket=SimpleNamespace(open=True)), slot=1,
+                              assignment_ready=True, mapping_key=SCOPE[0], mapping_hash=SCOPE[1],
+                              mapping={"assignments": ROWS}, unlocked_song_locations={101},
+                              slot_data={"schema_version": 4}, checked_locations=set(),
+                              catalog=SimpleNamespace(resolve=lambda pid: SimpleNamespace(status="resolved", matches=[chart])))
+        runtime = GameplayRuntime(ctx, self.path.with_name("reconnect.sqlite3"))
+        self.addCleanup(runtime.store.close)
+        greeting = {**hello(), "capabilities": ["attempt_status_v1"]}
+        runtime.observe(greeting)
+        runtime.observe(snapshot())
+        current = snapshot(1, 1000, open=True)
+
+        def check(state, reason, connected):
+            runtime.observe(current)
+            status = runtime.attempt_status(current)
+            self.assertEqual((status["state"], status["reason"], status["ap_connected"]),
+                             (state, reason, connected))
+
+        check("valid", "none", True)
+        ctx.server.socket.open = ctx.assignment_ready = False
+        ctx.slot = None
+        runtime.gate.clear_authorization()
+        check("valid", "none", False)
+        runtime.observe(greeting)
+        ctx.server.socket.open = True
+        check("pending", "identifying", False)
+        ctx.slot = 1
+        check("pending", "identifying", True)
+        ctx.assignment_ready = True
+        ctx.gameplay_mapping_hash, ctx.mapping_hash = SCOPE[1], "unrelated-reroll"
+        check("valid", "none", True)
+        ctx.gameplay_mapping_hash = "different-base"
+        check("invalid", "unobserved_start", True)
+        ctx.server.socket.open = False
+        check("invalid", "unobserved_start", False)
+        ctx.server.socket.open = True
+        ctx.mapping_key = "other-room"
+        check("invalid", "room_changed", True)
 
     def test_new_observed_eligible_attempt_is_accepted_and_deduplicated(self):
         self.arm()
