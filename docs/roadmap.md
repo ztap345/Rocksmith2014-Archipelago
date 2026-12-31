@@ -7,6 +7,22 @@ Historical pending-work statements do not override the current decisions here.
 
 ## Current status
 
+Version **0.10.0** is runtime-verified, tester-confirmed for the new ID-layout
+gameplay smoke test, schema 10. The developer
+selected a predefined 1,000-song maximum to keep standard AP name registration.
+Encore now begins the completion block; path, progressive and star IDs use separate
+blocks. Defaults and progression rules are unchanged. Earlier rooms need regeneration;
+no migration was added. See [the allocation](id-layout.md) and
+[manual smoke test](song-capacity-test.md). RSMods is unchanged.
+
+**Local runtime-verified:** all 287 packaged tests passed, including eleven native
+bridge/HUD tests. Maximum-size fill/accessibility, loaded-world ID collision checks,
+grouped first join, Song 1000 unlocks and reconnect passed. **Runtime-verified,
+tester-confirmed:** the developer followed the short South Park Theme sequence exactly
+and reported all expected results, including native completion, reached accuracy stars,
+Encore/goal and reconnect recovery. This is tester-attributed without an independent
+log/ledger audit. Full-table maximum-size performance remains unverified.
+
 Version **0.9.1** is the YAML cleanup candidate: one `path_unlock_mode` choice,
 Lead-only and standard/drop defaults, grouped templates, explicit migration errors,
 generation summaries and [configuration documentation](configuration.md). Schema 9,
@@ -114,12 +130,12 @@ real-run validation is next; this confirmation is attributed to the tester.
 Stabilize the current song, path, accuracy-star, goal and recovery features before
 expanding into new gameplay modes. The later-feature sequence below follows that gate.
 
-1. **YAML review and song-count investigation.** Finish and commit the 0.9.1 cleanup
-   independently. Then investigate removing the 50-song cap, stable item/location ID
-   capacity, framework constraints and practical generation/client limits. Prefer no
-   arbitrary gameplay cap, subject to source evidence. Discuss findings before changing
-   count/ID behavior. Re-roll eligibility for fully AP-cleared but gameplay-incomplete
-   goal songs is also a separate design question; this cleanup does not change it.
+1. **1,000-song/ID-layout validation complete; commit pending.** The YAML cleanup was committed
+   separately. Count/ID investigation is complete; the developer approved a 1,000-song
+   predefined ceiling and fresh-room allocation. The developer confirmed the native
+   smoke test passed; this separate change is ready to commit. Retain larger-room performance as a measured
+   follow-up. Re-roll eligibility for fully AP-cleared but gameplay-incomplete goal
+   songs remains a separate design question.
 2. **Distribution and compatibility.** Finish native delivery and redistribution review,
    verify third-party notices, and test installation/update/rollback on another machine.
    The offline scanner and launcher packaging already work on the recorded machine.

@@ -1,6 +1,8 @@
 # YAML configuration
 
-Version 0.9.1 consolidates path selection into `path_unlock_mode` and groups exported
+Version 0.10.0 supports 1,000 songs with the [new ID layout](id-layout.md).
+Regenerate rooms created before this release; no ID migration is provided.
+Version 0.9.1 consolidated path selection into `path_unlock_mode` and grouped exported
 template options. These settings apply when generating a new room; editing a YAML
 does not change an existing room or its saved assignments.
 
@@ -13,7 +15,7 @@ The examples share a player name; copy only the profile you want into your playe
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `song_check_count` | `10` | Assigned songs, currently 1–50, plus the separate Encore location. |
+| `song_check_count` | `10` | Assigned songs, 1–1,000, plus the separate Encore location. |
 | `starting_song_count` | `2` | Initially open songs; capped to the selected song count. |
 | `goal_song_count` | `0` | Zero means all songs; a positive count chooses that many fixed random goal songs, revealed from the start. Cannot exceed song count. |
 | `goal_requires_all_accuracy_stars` | `false` | Require completion plus every configured star on each goal song. No effect when stars are disabled. |
@@ -23,8 +25,10 @@ remain completed and deliver rewards, but cannot satisfy gameplay goals alone.
 The goal set is fixed, rather than any N songs. Playing every arrangement is never
 required. Generation logs the effective starting count and goal/star rule.
 
-The existing 50-song cap remains for this change. Investigating a higher or uncapped
-count and safe ID allocation is a separate task; it is not a recommended design limit.
+Song count and starting count support up to 1,000; goal count supports 0–1,000 and
+cannot exceed song count. Defaults are unchanged. The fixed ceiling avoids custom
+generation-dependent name registration. Large-room UI responsiveness still needs
+separate profiling; numeric capacity is not a performance guarantee.
 
 ## Paths and arrangements
 
@@ -66,8 +70,8 @@ Remove both old toggle keys and use the corresponding mode:
 Explicit old keys fail with migration guidance, even if set to false. They are hidden
 from exported templates. To retain the old broad assignment pool explicitly set
 `allowed_paths: [lead, rhythm, bass]` and `tuning_filter: all`.
-The existing schema-9 wire flags and all item/location IDs remain unchanged; already
-generated rooms do not need migration.
+The mode-to-wire flags remain unchanged. Version 0.10.0 separately changes network
+IDs and emits slot-data schema 10; earlier generated rooms need regeneration.
 
 ## Accuracy stars
 

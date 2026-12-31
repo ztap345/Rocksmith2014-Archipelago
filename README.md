@@ -15,7 +15,9 @@ investigations, design decisions and validation records. Contributors should sta
 the roadmap and the development setup below; local test artifacts are not required.
 
 The [current YAML guide](docs/configuration.md) covers all options and defaults for
-**0.9.1**, including the consolidated `path_unlock_mode` setting. The
+**0.10.0**, including the consolidated `path_unlock_mode` setting and 1,000-song
+limit. This release changes IDs and needs fresh rooms; see the [ID layout](docs/id-layout.md)
+and [short validation sequence](docs/song-capacity-test.md). The
 [basic profile](examples/Rocksmith.yaml) defaults to Lead and standard/drop tunings;
 the [progressive profile](examples/progressive/Rocksmith.yaml) uses 40 songs and ten
 goal songs. Earlier version records below describe their original validation conditions.
@@ -59,7 +61,7 @@ client/server join/rejoin on an isolated stock Archipelago **0.6.8** Windows run
 
 ## Prototype generation rules
 
-`song_check_count` selects 1–50 song-completion checks (default 10).
+`song_check_count` selects 1–1,000 song-completion checks (default 10).
 `starting_song_count` makes a random set available immediately (default 2, capped to
 the song count). Every remaining song has its own item, such as `Song 07 Unlock`.
 Receiving that item opens only Song Check 07, independent of other unlocks. The Songs
@@ -94,11 +96,10 @@ Rocksmith. Completion requires an eligible observed attempt reaching results, wi
 Repeater invalidating that attempt. Configurable final-accuracy stars are optional.
 Runtime checks, mastery and score checks remain deferred.
 
-Locations have stable IDs independent of the installed library. The experimental item
-IDs include `0x52530000`–`0x52530002` and song keys `0x52530201`–`0x52530232`;
-song location IDs are `0x52530101`–`0x52530132`, with Encore at `0x525301FF`.
-Accuracy-star IDs reserve `0x52531011`–`0x52531325` (five tiers per song, with gaps).
-They are checked against the locally loaded worlds, but are not globally reserved.
+Locations have fixed IDs independent of the installed library. Encore is `0x52530100`;
+song completions follow it, while unlock types and star tiers use separate blocks.
+See the complete [allocation](docs/id-layout.md). IDs are checked against the locally
+loaded worlds, but are not globally reserved.
 
 ## Options and slot data
 
@@ -193,7 +194,7 @@ Keep design decisions there so this README does not become a second planning doc
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.9.1** contains both the generation world and
+`dist/rocksmith.apworld` version **0.10.0** contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed

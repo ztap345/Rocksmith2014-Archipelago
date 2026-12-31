@@ -25,13 +25,14 @@ from ..rerolls import validate_rerolls
 from .rerolls import RerollManager
 from .goal_progress import GoalProgress
 from ..progressive import access_name
+from ..ids import SLOT_DATA_SCHEMA
 
 logger = logging.getLogger("Client")
 
 
 def validate_slot_data(data: object) -> dict:
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in range(1, 10):
-        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–9.")
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in range(1, SLOT_DATA_SCHEMA + 1):
+        raise ValueError(f"Unsupported Rocksmith slot-data schema; expected version 1–{SLOT_DATA_SCHEMA}.")
     arrangement_filters(data)
     policy = data.get("tuning_filter", "all" if data["schema_version"] == 1 else None)
     if not isinstance(policy, str) or policy not in TUNING_FILTERS:
@@ -43,7 +44,7 @@ def validate_slot_data(data: object) -> dict:
         raise ValueError("Slot data is missing a valid assignment seed.")
     checks = data.get("checks")
     if not isinstance(checks, list) or not 1 <= len(checks) <= MAX_SONG_CHECKS:
-        raise ValueError("Slot data must contain 1–50 completion checks.")
+        raise ValueError(f"Slot data must contain 1–{MAX_SONG_CHECKS} completion checks.")
     for index, check in enumerate(checks, 1):
         name = f"Song Check {index:02d}"
         if (not isinstance(check, dict) or check.get("name") != name

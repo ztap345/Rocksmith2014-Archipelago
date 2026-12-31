@@ -1,10 +1,8 @@
 """Per-song path items and access, shared by generation and the external client."""
 from .policies import PATHS, validate_selection
-from .progression import MAX_SONGS
+from .ids import PATH_ITEM_IDS
 
 PATH_ORDER = ('lead', 'rhythm', 'bass')
-PATH_ITEM_IDS = {(song, path): 0x52530400 + song * 4 + index
-                 for song in range(1, MAX_SONGS + 1) for index, path in enumerate(PATH_ORDER)}
 
 
 def path_item_name(song, path):

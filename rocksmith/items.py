@@ -4,13 +4,14 @@ from BaseClasses import Item, ItemClassification
 from .progression import SONG_UNLOCK_IDS, song_unlock_name
 from .paths import PATH_ITEM_IDS, path_item_name
 from .progressive import PROGRESSIVE_ITEM_IDS, item_name as progressive_name
+from .ids import LEGACY_UNLOCK_ID, ENCORE_ITEM_ID, PRACTICE_ITEM_ID
 
 GAME = "Rocksmith 2014"
 PATH_ITEM_NAMES = frozenset(path_item_name(song, path) for song, path in PATH_ITEM_IDS)
 ITEM_NAME_TO_ID = {
-    "Song Unlock": 0x52530000,
-    "Encore Clear": 0x52530001,
-    "Practice Token": 0x52530002,
+    "Song Unlock": LEGACY_UNLOCK_ID,
+    "Encore Clear": ENCORE_ITEM_ID,
+    "Practice Token": PRACTICE_ITEM_ID,
     **{song_unlock_name(index): code for index, code in SONG_UNLOCK_IDS.items()},
     **{path_item_name(song, path): code for (song, path), code in PATH_ITEM_IDS.items()},
     **{progressive_name(song): code for song, code in PROGRESSIVE_ITEM_IDS.items()},

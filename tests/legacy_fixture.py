@@ -4,6 +4,7 @@ from pathlib import Path
 import zipfile
 import zlib
 from Utils import restricted_dumps, restricted_loads
+from worlds.rocksmith.progression import SONG_UNLOCK_IDS
 
 
 def pre_progressive_slot_data(data):
@@ -13,7 +14,7 @@ def pre_progressive_slot_data(data):
         data.pop('progressive_path_unlocks')
         for index, check in enumerate(data['checks'], 1):
             if check['required_item_id'] is not None:
-                check['required_item_id'] = 0x52530200 + index
+                check['required_item_id'] = SONG_UNLOCK_IDS[index]
     return data
 
 

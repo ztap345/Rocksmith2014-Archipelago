@@ -25,7 +25,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(data['accuracy_thresholds_bps'], [])
         self.assertFalse(data['goal_requires_all_accuracy_stars'])
         self.assertEqual(data['goal_song_count'], 10)
-        self.assertEqual(data['schema_version'], 9)
+        self.assertEqual(data['schema_version'], 10)
         self.assertNotIn('path_unlock_mode', data)
         capped = setup_multiworld(RocksmithWorld, seed=12376, options={'song_check_count': 1}).worlds[1]
         self.assertIn('1 starting (requested 2)', capped.configuration_summary())

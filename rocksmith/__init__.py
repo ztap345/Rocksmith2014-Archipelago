@@ -14,6 +14,7 @@ from .accuracy import thresholds, percent_text
 from .paths import path_item_name, validate_paths
 from .rerolls import FIELDS as REROLL_FIELDS, validate_rerolls
 from .progressive import item_name as progressive_name, PROGRESSIVE_ITEM_IDS
+from .ids import SLOT_DATA_SCHEMA
 
 
 class RocksmithWebWorld(WebWorld):
@@ -105,7 +106,7 @@ class RocksmithWorld(World):
     def fill_slot_data(self) -> dict:
         count = self.options.song_check_count.value
         return {
-            "schema_version": 9,
+            "schema_version": SLOT_DATA_SCHEMA,
             "progressive_path_unlocks": self.progressive_path_unlocks,
             **{field: getattr(self.options, field).value for field in REROLL_FIELDS},
             "accuracy_thresholds_bps": list(self.accuracy_thresholds),

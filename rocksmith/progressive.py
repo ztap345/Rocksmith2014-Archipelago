@@ -1,9 +1,8 @@
 """Per-song progressive stages, shared by generation, client access and presentation."""
 from collections import Counter
 
-from .progression import MAX_SONGS, SONG_UNLOCK_IDS, song_unlock_name
-
-PROGRESSIVE_ITEM_IDS = {song: 0x52530600 + song for song in range(1, MAX_SONGS + 1)}
+from .progression import SONG_UNLOCK_IDS, song_unlock_name
+from .ids import PROGRESSIVE_ITEM_IDS
 
 
 def item_name(song):

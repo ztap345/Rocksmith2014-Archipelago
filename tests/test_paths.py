@@ -56,7 +56,7 @@ class PathGenerationTests(unittest.TestCase):
         paths = [item for item in pool if item.name in {path_item_name(s, p) for s, p in PATH_ITEM_IDS}]
         self.assertEqual(len(paths), 80)
         self.assertTrue(all(item.classification == ItemClassification.useful for item in paths))
-        self.assertEqual(len(set(PATH_ITEM_IDS.values())), 150)
+        self.assertEqual(len(set(PATH_ITEM_IDS.values())), 3000)
         self.assertEqual(len(world.multiworld.get_locations()), 161)
 
     def test_insufficient_budget_and_invalid_starting_paths_fail_early(self):

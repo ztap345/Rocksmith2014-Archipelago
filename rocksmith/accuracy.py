@@ -2,11 +2,7 @@
 
 import math
 
-from .progression import MAX_SONGS
-
-MAX_STARS = 5
-STAR_LOCATION_IDS = {(song, tier): 0x52531000 + song * 16 + tier
-                     for song in range(1, MAX_SONGS + 1) for tier in range(1, MAX_STARS + 1)}
+from .ids import MAX_STARS, STAR_LOCATION_IDS
 
 
 def star_name(song, tier):

@@ -2367,3 +2367,68 @@ The developer requested a separate modification/commit for investigating an unca
 song count. This cleanup retains the existing 50-song limit and ID allocation; that
 investigation has not started. Fully AP-cleared but gameplay-incomplete goal-song re-roll
 eligibility also remains a separate design question.
+
+### Song capacity and ID allocation (0.10.0)
+
+The developer approved a separate investigation after committing the YAML cleanup,
+accepted fresh-room regeneration without migration, and selected 1,000 songs instead
+of an unbounded or 10,000-song design. Implementation was then explicitly authorized.
+
+**Source-confirmed:** the 50-song cap came from shared tables, Range options and client
+validation. Extending the old formulas would collide at song 128 (path/progressive
+items) and song 255 (completion/Encore). The pinned framework registers finite name
+tables at world load, uses signed-64-bit IDs in native location storage, and tests
+IDs below 2^53 for JavaScript clients. A fixed 1,000-entry ceiling avoids custom dynamic
+registration. RSMods carries individual gameplay events rather than AP assignments.
+
+Added `rocksmith/ids.py` as the allocation source. Encore is 0x52530100, completions
+follow it, and named unlocks, progressive unlocks, each path and each star tier occupy
+separate blocks as documented in `docs/id-layout.md`. Definitions total 5,003 items and
+6,001 locations. Generation still creates only the requested count/tiers. New rooms
+emit schema 10, version 0.10.0; all defaults and progression/goal rules are retained.
+The Songs number column was widened for four digits. Old protocol-shaped fixture tests
+remain for existing branches, but are not evidence of actual old-ID room compatibility.
+No ID migration or native source changes were added.
+
+**Local runtime-verified:** all **287 packaged tests passed**, including eleven existing
+native bridge/HUD harness tests. New tests cover ID uniqueness/ranges, former collision
+boundaries, 999/1,000 and rejection of 1,001, all three unlock modes at 1,000 songs/five
+stars with successful fill/accessibility, rejection of former room IDs, name-package
+size and real-server first join, Song 1000 stages and mapping-preserving reconnect.
+The first maximum-server test incorrectly expected tokenized search to match only a
+row number; another row legitimately matched its title. The assertion was corrected
+without changing search behavior before the passing packaged run.
+
+Fresh generation passed for the 1,000-song fixture (seed 12378, room
+84783679142529863098, 6,000 shuffled items) and short real South Park fixture
+(seed 12379, room 28115055158225765471). The maximum fixture uses synthetic metadata
+and must not be used as a native gameplay catalog. Manual steps are in
+`docs/song-capacity-test.md`; manual SQLite/save targets were fresh when prepared.
+
+Frozen stock AP 0.6.8/Python 3.13.15 passed maximum-size grouped assignment, Song 1000
+progressive stages, reconnect and filtered GUI display. The inspected capture shows
+the four-digit number legibly. Measured package: 764,192 bytes; join including GUI
+creation: about 8.84 seconds. These are local smoke observations, not a controlled
+performance benchmark. Full unfiltered UI and sustained maximum-size gameplay overhead
+remain **unverified**. No speculative performance refactoring was included.
+
+Ignored evidence: `build/song-cap-tests-final.txt`, `build/song-capacity/stock-results.json`,
+`build/song-capacity/stock.txt`, `build/song-capacity/stock-song1000.png` and fixture
+generation logs. APWorld SHA-256:
+`3ED30746DD2B87D07865BB6D2A444E985C831E4494B538DC2C8F97028D7B00D9`.
+No normal APWorld installation, game deployment, commit or push was performed.
+
+### Song capacity 0.10.0 manual smoke test complete
+
+**Runtime-verified, tester-confirmed:** the developer reported following the full
+South Park Theme sequence exactly and that everything worked as expected. This
+confirms APWorld installation/client startup, progressive Lead → Rhythm → Bass
+access, eligible native completion, reached accuracy-star checks, Encore/goal reporting
+and reconnect recovery under the prepared short-room conditions. Rocksmith, the client,
+server and launcher were confirmed closed afterwards. No independent log/ledger audit
+was performed; this does not verify full-table UI or sustained maximum-size gameplay
+performance. The separate 1,000-song automated/frozen checks remain the capacity evidence.
+
+Updated the roadmap, allocation guide and manual test guide. No source changed and
+tests were not repeated for this documentation-only confirmation. The 287-test packaged
+baseline remains applicable. No commit or push was executed by the assistant.

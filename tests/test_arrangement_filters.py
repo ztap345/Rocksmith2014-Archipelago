@@ -81,7 +81,7 @@ class ArrangementPolicyTests(unittest.TestCase):
         world=setup_multiworld(RocksmithWorld,seed=12345,
                               options={'allowed_paths':['lead'],'allow_alternates':False}).worlds[1]
         data=world.fill_slot_data()
-        self.assertEqual(data['schema_version'],9)
+        self.assertEqual(data['schema_version'],10)
         self.assertEqual(data['allowed_paths'],['lead'])
         self.assertIs(data['allow_alternates'],False)
         self.assertEqual(validate_slot_data(data),data)

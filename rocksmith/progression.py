@@ -1,10 +1,8 @@
 """Stable song keys and access rules shared by generation and the client."""
 
-MAX_SONGS = 50
-LEGACY_UNLOCK_ID = 0x52530000
+from .ids import MAX_SONGS, LEGACY_UNLOCK_ID, ENCORE_LOCATION_ID, SONG_UNLOCK_IDS
+
 ENCORE_LOCATION_NAME = "Encore"
-ENCORE_LOCATION_ID = 0x525301FF
-SONG_UNLOCK_IDS = {index: 0x52530200 + index for index in range(1, MAX_SONGS + 1)}
 
 
 def song_unlock_name(index):

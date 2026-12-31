@@ -24,7 +24,7 @@ from Utils import async_start
 GOLD = (0.95, 0.78, 0.37, 1)
 MUTED = (0.73, 0.76, 0.81, 1)
 GREEN = (0.47, 0.87, 0.67, 1)
-COLUMNS = ((None, 64), (None, 40), (0.6, None), (0.4, None), (None, 40))
+COLUMNS = ((None, 64), (None, 56), (0.6, None), (0.4, None), (None, 40))
 
 
 def aligned_label(text, **kwargs):
