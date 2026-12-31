@@ -53,4 +53,4 @@ def validate_paths(data):
         filler = sum(check['required_item_id'] is None for check in data['checks']) + count * len(data['accuracy_thresholds_bps'])
         if items > filler:
             raise ValueError(f'Path unlocks need {items} item slots; only {filler} Practice filler slots are available. '
-                             'Increase accuracy_stars, increase starting_paths, or disable path_unlocks.')
+                             'Increase accuracy_stars, increase starting_paths, or choose path_unlock_mode: single_chart.')

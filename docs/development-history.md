@@ -2325,3 +2325,45 @@ This does not close the separate full in-game attempt-indicator validation gate,
 part/catalog-informed generation work or deferred ordering options. The existing packaged
 baseline remains 276 passing tests; source tests were not repeated for this documentation-
 only confirmation. No commit or push was executed by the assistant.
+
+### YAML configuration cleanup (0.9.1)
+
+**Source-confirmed:** replaced the two public path toggles with `path_unlock_mode`
+(`single_chart`, `separate`, `progressive`). Existing schema-9 flags, item/location IDs,
+starting-stage and goal/re-roll semantics remain unchanged. New defaults are Lead-only
+and standard/drop tuning families; all other defaults are retained. Generation logs
+effective starting songs, goal/star rules, mode and filler count. Built-in WebWorld option
+groups organize exported templates. Hidden Removed-option guards reject old toggle keys,
+including false, with explicit conversion guidance. No new dependencies were introduced.
+
+Added a complete configuration guide, refreshed the basic example and provided a separate
+40-song progressive profile (three starting songs, ten goal songs, three stars at
+60/75/90%). The subdirectory keeps default example generation to one player. Explicit
+old path/tuning selections in fixtures preserve their intended coverage; the old-catalog
+regression now explicitly omits tuning metadata. The first full rerun exposed two
+default-dependent fixture assumptions, corrected before the passing rerun.
+
+**Local runtime-verified:** all **281 packaged tests passed**, including eleven actual
+native bridge/HUD harness tests using the existing HUD-capable executable. Five focused
+configuration tests cover defaults/capping, all mode-to-wire mappings/budgets, obsolete
+YAML rejection, examples and grouped template export. Full generation passed for the
+basic profile (seed 12376, ten shuffled items/two filler) and progressive profile
+(seed 12377, 160 shuffled items/43 filler). Frozen stock Archipelago 0.6.8 on Python
+3.13.15 passed both profiles' parsing, all three choices, default selection, old-toggle
+rejection and grouped template export. The isolated helper initially tried importing
+the unshipped framework test module; it was corrected to use shipped parsing/export
+APIs. Full world generation was checked in the pinned source environment, not claimed
+for that frozen helper.
+
+Ignored evidence: `build/yaml-config-tests-final.txt`, `build/yaml-config-basic.txt`,
+`build/yaml-config-progressive.txt`, `build/yaml-config/stock.txt` and
+`build/yaml-config/stock-results.json`. Candidate APWorld SHA-256:
+`CEC87AEAE1DEFF2EDFA00C15C423A5336EEC9F941D5B6EB5469840CFF628FC6C`.
+RSMods source remained untouched. In-game validation of this configuration change is
+**unverified**; existing generated-room compatibility is covered by automated tests.
+No normal installation, game deployment, commit or push was performed.
+
+The developer requested a separate modification/commit for investigating an uncapped
+song count. This cleanup retains the existing 50-song limit and ID allocation; that
+investigation has not started. Fully AP-cleared but gameplay-incomplete goal-song re-roll
+eligibility also remains a separate design question.

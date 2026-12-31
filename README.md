@@ -14,6 +14,12 @@ its RSMods integration. The [development history](docs/development-history.md) p
 investigations, design decisions and validation records. Contributors should start with
 the roadmap and the development setup below; local test artifacts are not required.
 
+The [current YAML guide](docs/configuration.md) covers all options and defaults for
+**0.9.1**, including the consolidated `path_unlock_mode` setting. The
+[basic profile](examples/Rocksmith.yaml) defaults to Lead and standard/drop tunings;
+the [progressive profile](examples/progressive/Rocksmith.yaml) uses 40 songs and ten
+goal songs. Earlier version records below describe their original validation conditions.
+
 ## Repository layout
 
 - `rocksmith/`: generation, APWorld manifest and lazy launcher registration.
@@ -187,7 +193,7 @@ Keep design decisions there so this README does not become a second planning doc
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.9.0** contains both the generation world and
+`dist/rocksmith.apworld` version **0.9.1** contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1169,7 +1175,7 @@ Rocksmith 2014:
 
 | Setting | Allowed values | Default |
 | --- | --- | --- |
-| `allowed_paths` | Any nonempty subset of `lead`, `rhythm`, `bass` | All three |
+| `allowed_paths` | Any nonempty subset of `lead`, `rhythm`, `bass` | `[lead]` |
 | `allow_alternates` | Boolean: primary charts only, or primary plus alternate charts | `true` |
 
 Path selections are case-insensitive and normalized to lowercase. New rooms exclude
@@ -1181,7 +1187,7 @@ These settings intersect with tuning and explicit exclusions before first-join a
 Invalid/empty path lists or insufficient eligible
 arrangements fail clearly without saving partial mappings. Stored mappings validate path,
 variant and tuning policies; later local route/variant changes that violate the saved policy
-block affected checks without replacement. With `path_unlocks: true`, charts instead group
+block affected checks without replacement. With `path_unlock_mode: separate` or `progressive`, charts instead group
 by package/song, and accepted alternates share path access and song checks. Playing every
 arrangement is not a goal.
 
@@ -1425,14 +1431,14 @@ Rocksmith 2014:
   song_check_count: 40
   starting_song_count: 3
   accuracy_stars: 3
-  path_unlocks: true
+  path_unlock_mode: separate
   starting_paths: [lead]
   allowed_paths: [lead, rhythm, bass]
   allow_alternates: true
 ```
 
-- `path_unlocks` defaults false. When false, assignment keeps the single-chart behavior.
-- When enabled, `starting_paths` (default `[lead]`) is a nonempty subset of `allowed_paths`.
+- `path_unlock_mode` defaults to `single_chart`, which keeps single-chart assignment.
+- In Separate/Progressive mode, `starting_paths` (default `[lead]`) is a nonempty subset of `allowed_paths`.
   These paths open whenever each song opens; `starting_song_count` controls songs separately.
   Other permitted paths need that song's item, such as `Song 07 Rhythm Unlock`.
 - `allow_alternates` defaults true. Primary and identified alternate charts share their
@@ -1578,13 +1584,12 @@ sort, assignment or progression changes were introduced. The packaged suite now 
 ## Progressive per-song unlocks (0.9.0 candidate)
 
 Progressive mode replaces a song's separate song/path items with repeated copies of
-`Song NN Progressive Unlock`. Enable both settings when generating a new room:
+`Song NN Progressive Unlock`. Select Progressive mode when generating a new room:
 
 ```yaml
 Rocksmith 2014:
   accuracy_stars: 3
-  path_unlocks: true
-  progressive_path_unlocks: true
+  path_unlock_mode: progressive
   starting_paths: [bass]
   allowed_paths: [lead, rhythm, bass]
   allow_alternates: true
@@ -1598,7 +1603,7 @@ copies stop advancing at the last stage. Copies for another song never affect th
 Alternates share access, completion and stars with their path/song as before. Upgrades
 apply to fresh attempts; they do not make an already-ineligible attempt count.
 
-`progressive_path_unlocks` defaults false and requires `path_unlocks: true`. It uses the
+`path_unlock_mode: progressive` opts into this behavior. It uses the
 same filler budget as the corresponding named-path configuration and adds no locations.
 With 40 songs, three initially open, three stars and one starting path, the pool contains
 117 progressive copies and 43 Practice Tokens (plus the separately locked Encore Clear):

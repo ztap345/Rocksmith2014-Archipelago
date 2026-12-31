@@ -21,7 +21,7 @@ def assignment_data(count=10):
 def make_catalog(count=20, offset=1):
     return Catalog.from_dict({"schema_version": 1, "complete": True, "arrangements": [
         record(persistent_id=f"{index:032X}", song_key=f"Song{index:02d}", title=f"Local Song {index}",
-               artist="Test Artist") for index in range(offset, offset + count)]})
+               artist="Test Artist", tuning=[0] * 6) for index in range(offset, offset + count)]})
 
 
 def catalog_dict(catalog):

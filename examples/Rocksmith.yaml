@@ -1,35 +1,37 @@
 name: RocksmithPlayer
 game: Rocksmith 2014
-description: Generation-only Rocksmith prototype
+description: Basic Lead-only Rocksmith game
 Rocksmith 2014:
+  # Songs and goals
   song_check_count: 10
   starting_song_count: 2
   # 0 means all songs. A positive count selects a fixed random subset; cannot exceed song_check_count.
   goal_song_count: 0
   # Require completion plus every configured star on goal songs. No effect with stars disabled.
   goal_requires_all_accuracy_stars: false
+  # Accuracy stars (these locations can hold progression items)
   # 0 disables accuracy checks; 1–5 stars per song.
   accuracy_stars: 0
   accuracy_low_percent: 60
   accuracy_high_percent: 90
-  # all, standard_only, or standard_and_drop_only (includes shifted families).
-  tuning_filter: all
+  # Paths and arrangements
+  # single_chart, separate, or progressive. Single Chart assigns exactly one chart per song.
+  path_unlock_mode: single_chart
   # Permitted paths throughout the room. To force Lead only: [lead].
-  allowed_paths: [lead, rhythm, bass]
+  allowed_paths: [lead]
   # Primary and alternate charts; bonus/unknown variants are excluded.
   allow_alternates: true
-  # Replaces Practice filler with path items. Requires enough existing item slots.
-  path_unlocks: false
-  # Requires path_unlocks: true. First opens starting_paths, then remaining Lead/Rhythm/Bass.
-  progressive_path_unlocks: false
-  # Used only with path_unlocks; paths available whenever each song opens.
+  # Used only by separate/progressive. Progressive opens this whole set at stage one.
   starting_paths: [lead]
+  # Catalog eligibility: includes shifted families such as Eb Standard and Drop C.
+  # Also accepts all or standard_only. Unknown/custom patterns are excluded here.
+  tuning_filter: standard_and_drop_only
+  excluded_song_keys: []
+  excluded_arrangement_ids: []
+  # Re-roll economy
   # Separate from AP hint points. First native-earned completion/star checks earn once.
   reroll_starting_points: 5
   reroll_points_per_check: 1
   reroll_cost: 5
-  # Cleared checks carry over when replacing a partially cleared song.
+  # Any AP-cleared check makes a song partial; fully AP-cleared songs cannot be re-rolled.
   reroll_partial_cost: 10
-  # Exact song keys and 32-digit arrangement PersistentIDs, not display names.
-  excluded_song_keys: []
-  excluded_arrangement_ids: []

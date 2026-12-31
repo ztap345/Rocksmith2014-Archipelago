@@ -20,7 +20,8 @@ class RerollServerTests(GameplayServerTestBase):
     modern_progression = True
     player_yaml = ('name: RocksmithPlayer\ngame: Rocksmith 2014\nRocksmith 2014:\n'
                    '  song_check_count: 2\n  starting_song_count: 2\n  accuracy_stars: 3\n'
-                   '  path_unlocks: true\n  reroll_starting_points: 5\n  reroll_points_per_check: 2\n'
+                   '  path_unlock_mode: separate\n  allowed_paths: [lead, rhythm, bass]\n'
+                   '  reroll_starting_points: 5\n  reroll_points_per_check: 2\n'
                    '  reroll_cost: 2\n  reroll_partial_cost: 4\n')
 
     def gameplay_catalog(self):

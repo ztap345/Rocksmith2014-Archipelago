@@ -43,7 +43,7 @@ class RerollPolicyTests(unittest.TestCase):
                         build_mapping(path_catalog(3), data, IDENTITY), 1, set())
 
     def test_single_chart_policy_still_replaces_whole_package(self):
-        data = path_world(path_unlocks=False, allowed_paths=['lead'], allow_alternates=True).fill_slot_data()
+        data = path_world(path_unlock_mode='single_chart', allowed_paths=['lead'], allow_alternates=True).fill_slot_data()
         catalog = path_catalog(8)
         mapping = build_mapping(catalog, data, IDENTITY)
         row = replacement(catalog, data, IDENTITY, mapping, 1, set())

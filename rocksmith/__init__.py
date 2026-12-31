@@ -1,17 +1,23 @@
 """Generation and lazy launcher registration; gameplay networking stays in the client."""
 
-from worlds.AutoWorld import World
+import logging
+
 from BaseClasses import ItemClassification
+from worlds.AutoWorld import World, WebWorld
 
 from . import items, regions, rules
 from .locations import LOCATION_NAME_TO_ID
-from .options import RocksmithOptions
+from .options import RocksmithOptions, PathUnlockMode, OPTION_GROUPS
 from . import components as components
 from .progression import SONG_UNLOCK_IDS, ENCORE_LOCATION_NAME, song_unlock_name
-from .accuracy import thresholds
+from .accuracy import thresholds, percent_text
 from .paths import path_item_name, validate_paths
 from .rerolls import FIELDS as REROLL_FIELDS, validate_rerolls
 from .progressive import item_name as progressive_name, PROGRESSIVE_ITEM_IDS
+
+
+class RocksmithWebWorld(WebWorld):
+    option_groups = OPTION_GROUPS
 
 
 class RocksmithWorld(World):
@@ -20,6 +26,7 @@ class RocksmithWorld(World):
     game = items.GAME
     options_dataclass = RocksmithOptions
     options: RocksmithOptions
+    web = RocksmithWebWorld()
     item_name_to_id = items.ITEM_NAME_TO_ID
     location_name_to_id = LOCATION_NAME_TO_ID
 
@@ -36,20 +43,38 @@ class RocksmithWorld(World):
         self.accuracy_thresholds = thresholds(self.options.accuracy_stars.value,
                                              self.options.accuracy_low_percent.value,
                                              self.options.accuracy_high_percent.value)
-        self.starting_paths = (self.options.starting_paths.value if self.options.path_unlocks
+        mode = self.options.path_unlock_mode.value
+        self.path_unlocks = mode != PathUnlockMode.option_single_chart
+        self.progressive_path_unlocks = mode == PathUnlockMode.option_progressive
+        self.starting_paths = (self.options.starting_paths.value if self.path_unlocks
                                else self.options.allowed_paths.value)
         self.path_items = (sorted(self.options.allowed_paths.value - self.starting_paths)
-                           if self.options.path_unlocks else [])
+                           if self.path_unlocks else [])
         # Validate before generating locations/items; the pool must remain balanced.
         validate_paths(self.fill_slot_data())
         validate_rerolls(self.fill_slot_data())
+        logging.info(self.configuration_summary())
+
+    def configuration_summary(self) -> str:
+        count = self.options.song_check_count.value
+        stars = ', '.join(percent_text(value) for value in self.accuracy_thresholds) or 'disabled'
+        starting = ', '.join(sorted(self.starting_paths))
+        filler = len(self.starting_songs) + count * (len(self.accuracy_thresholds) - len(self.path_items))
+        goal = 'completion + all configured stars' if (self.options.goal_requires_all_accuracy_stars
+                                                      and self.accuracy_thresholds) else 'completion only'
+        paths = (f'; initial paths [{starting}]' if self.path_unlocks else '; one assigned chart per song')
+        return (f'Rocksmith configuration (player {self.player}): {count} songs; '
+                f'{len(self.starting_songs)} starting (requested {self.options.starting_song_count.value}); '
+                f'{len(self.goal_songs)} fixed goal songs, gameplay {goal}; stars {stars}; '
+                f'mode {self.options.path_unlock_mode.current_key}{paths}; '
+                f'tuning {self.options.tuning_filter.current_key}; {filler} Practice Tokens.')
 
     def create_regions(self) -> None:
         regions.create_regions(self)
 
     def create_items(self) -> None:
         count = self.options.song_check_count.value
-        if self.options.progressive_path_unlocks:
+        if self.progressive_path_unlocks:
             for song in range(1, count + 1):
                 # The first copy opens a locked song; later copies are optional path access.
                 copies = 1 + len(self.path_items) - int(song in self.starting_songs)
@@ -81,7 +106,7 @@ class RocksmithWorld(World):
         count = self.options.song_check_count.value
         return {
             "schema_version": 9,
-            "progressive_path_unlocks": bool(self.options.progressive_path_unlocks.value),
+            "progressive_path_unlocks": self.progressive_path_unlocks,
             **{field: getattr(self.options, field).value for field in REROLL_FIELDS},
             "accuracy_thresholds_bps": list(self.accuracy_thresholds),
             "goal_song_count": len(self.goal_songs),
@@ -90,7 +115,7 @@ class RocksmithWorld(World):
             "tuning_filter": self.options.tuning_filter.current_key,
             "allowed_paths": sorted(self.options.allowed_paths.value),
             "allow_alternates": bool(self.options.allow_alternates.value),
-            "path_unlocks": bool(self.options.path_unlocks.value),
+            "path_unlocks": self.path_unlocks,
             "starting_paths": sorted(self.starting_paths),
             "assignment_seed": self.assignment_seed,
             "excluded_song_keys": sorted(self.options.excluded_song_keys.value),
@@ -99,7 +124,7 @@ class RocksmithWorld(World):
                 {"location_id": LOCATION_NAME_TO_ID[f"Song Check {index:02d}"],
                  "name": f"Song Check {index:02d}", "type": "completion",
                  "required_item_id": None if index in self.starting_songs else (
-                     PROGRESSIVE_ITEM_IDS[index] if self.options.progressive_path_unlocks else SONG_UNLOCK_IDS[index])}
+                     PROGRESSIVE_ITEM_IDS[index] if self.progressive_path_unlocks else SONG_UNLOCK_IDS[index])}
                 for index in range(1, count + 1)
             ],
             "goal_location_id": LOCATION_NAME_TO_ID[ENCORE_LOCATION_NAME],

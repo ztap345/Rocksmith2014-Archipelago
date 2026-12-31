@@ -7,6 +7,18 @@ Historical pending-work statements do not override the current decisions here.
 
 ## Current status
 
+Version **0.9.1** is the YAML cleanup candidate: one `path_unlock_mode` choice,
+Lead-only and standard/drop defaults, grouped templates, explicit migration errors,
+generation summaries and [configuration documentation](configuration.md). Schema 9,
+existing-room behavior and IDs are unchanged. The 50-song cap is unchanged pending
+the separately authorized count/ID investigation. Keep these as separate modifications
+and commits.
+
+**Local runtime-verified:** 281 packaged tests passed, including eleven native bridge/HUD
+tests. Both example rooms generated successfully; frozen stock AP 0.6.8 passed YAML
+parsing, hidden migration guards and grouped template export. In-game testing of this
+configuration-only change remains unverified; no native source changed.
+
 Version **0.9.0** adds opt-in progressive per-song unlocks (slot-data schema 9).
 Automated/package/stock-client validation passed. **Runtime-verified, tester-confirmed:**
 the developer followed [the progressive test](progressive-paths-test.md) exactly and
@@ -30,7 +42,7 @@ Other executable builds, Wine/Proton and fresh-machine distribution remain unver
 completion and goal reporting, reconnect/offline/server-save recovery, catalog scan/load,
 accuracy stars, configurable goals, path unlocks and equivalent alternate charts. Both
 client UIs and native Release opt-in telemetry have passed their recorded manual tests.
-The latest candidate packaged suite passed **276 tests**, including eleven native
+The latest candidate packaged suite passed **281 tests**, including eleven native
 transport/HUD tests. Stock AP 0.6.8 progressive item/stage/reconnect checks passed for
 Bass-first and combined Lead+Bass starting sets.
 Individual claims and test conditions are recorded in the history and linked test guides.
@@ -102,9 +114,12 @@ real-run validation is next; this confirmation is attributed to the tester.
 Stabilize the current song, path, accuracy-star, goal and recovery features before
 expanding into new gameplay modes. The later-feature sequence below follows that gate.
 
-1. **Broader YAML review.** Discuss the developer's remaining configuration ideas, defaults,
-   interactions and accessibility before adding options. Keep the current song, goal,
-   star and path rules explicit in examples and error messages.
+1. **YAML review and song-count investigation.** Finish and commit the 0.9.1 cleanup
+   independently. Then investigate removing the 50-song cap, stable item/location ID
+   capacity, framework constraints and practical generation/client limits. Prefer no
+   arbitrary gameplay cap, subject to source evidence. Discuss findings before changing
+   count/ID behavior. Re-roll eligibility for fully AP-cleared but gameplay-incomplete
+   goal songs is also a separate design question; this cleanup does not change it.
 2. **Distribution and compatibility.** Finish native delivery and redistribution review,
    verify third-party notices, and test installation/update/rollback on another machine.
    The offline scanner and launcher packaging already work on the recorded machine.
@@ -116,8 +131,9 @@ expanding into new gameplay modes. The later-feature sequence below follows that
    Rocksmith. With telemetry active and attempt status enabled, RSMods groups the
    optional timer and player-one accuracy with AP status in a rounded panel centered
    on the right edge. Turning off attempt status restores the original positions.
-   **Unverified in game.** Check clearance above player two's right-side accuracy
-   readout in split-screen play with larger fonts.
+   **Source-confirmed, unverified in game.** Split-screen sessions use the default
+   RSMods layout for both players. Returning to solo play restores the combined
+   panel if it is enabled.
    The Python client and native loopback bridge negotiate
    `attempt_status_v1` on the existing telemetry connection. Status is display only
    and expires after three seconds. An authorized attempt can stay eligible during an

@@ -20,7 +20,7 @@ class ProgressiveServerTests(GameplayServerTestBase):
     modern_progression = True
     player_yaml = ('name: RocksmithPlayer\ngame: Rocksmith 2014\nRocksmith 2014:\n'
                    '  song_check_count: 2\n  starting_song_count: 1\n  accuracy_stars: 3\n'
-                   '  path_unlocks: true\n  progressive_path_unlocks: true\n  starting_paths: [bass]\n'
+                   '  path_unlock_mode: progressive\n  allowed_paths: [lead, rhythm, bass]\n  starting_paths: [bass]\n'
                    '  allow_alternates: true\n  reroll_starting_points: 20\n')
 
     def gameplay_catalog(self):

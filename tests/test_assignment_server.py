@@ -208,6 +208,7 @@ class AssignmentServerTests(APServerTestBase):
     async def test_tuning_filter_persists_across_reconnect_and_changed_catalog_blocks_without_reroll(self):
         data = self.host.slot_data[1]
         data['schema_version'] = 2
+        data.pop('allowed_paths', None)  # Schema 2 predates path filtering.
         data['tuning_filter'] = 'standard_only'
         records = [row.to_dict() for row in make_catalog().records]
         for index, row in enumerate(records):
@@ -232,6 +233,10 @@ class AssignmentServerTests(APServerTestBase):
 
     async def test_old_catalog_cannot_write_restricted_room_mapping(self):
         self.host.slot_data[1]['tuning_filter'] = 'standard_only'
+        records = catalog_dict(make_catalog())
+        for row in records['arrangements']:
+            row.pop('tuning', None)
+        self.client.catalog = Catalog.from_dict(records)
         await self.join()
         await wait_until(lambda: self.client.mapping_error is not None)
         self.assertIn('rescan',self.client.mapping_error)

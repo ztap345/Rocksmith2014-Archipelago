@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import re
 
-from Options import Choice, OptionSet, PerGameCommonOptions, Range, Toggle
+from Options import Choice, OptionGroup, OptionSet, PerGameCommonOptions, Range, Removed, Toggle
 
 from .locations import MAX_SONG_CHECKS
 from .policies import PATHS, validate_selection
@@ -58,6 +58,7 @@ class AccuracyStars(Range):
 
     Final eligible performances earn all reached tiers. Accuracy reflects judged notes
     at the played difficulty; it does not require maximum difficulty.
+    Star locations can contain progression items even when stars are not required for the goal.
     """
 
     display_name = 'Accuracy Stars'
@@ -100,20 +101,21 @@ class TuningFilter(Choice):
     option_all = 0
     option_standard_only = 1
     option_standard_and_drop_only = 2
-    default = 0
+    default = 2
 
 
 class AllowedPaths(OptionSet):
     """Eligible paths: lead, rhythm, bass. Use [lead] to force Lead arrangements.
 
     Choose at least one. Combined with alternate, tuning, and exclusion filters before
-    first-join assignment; requires a newly generated room to change.
+    first-join assignment; requires a newly generated room to change. Single Chart assigns
+    one chart from these paths; Separate and Progressive group accepted charts per song.
     """
 
     display_name = "Allowed Paths"
     valid_keys = PATHS
     valid_keys_casefold = True
-    default = PATHS
+    default = frozenset({'lead'})
 
     def __init__(self, value, random_str=None):
         normalized = [item.casefold() if isinstance(item, str) else item for item in value]
@@ -128,38 +130,49 @@ class AllowedPaths(OptionSet):
 class AllowAlternates(Toggle):
     """Accept alternate charts as well as primary charts. Bonus and unknown variants are excluded.
 
-    With Path Unlocks enabled, alternates share their path's access and song checks.
+    Single Chart may select an alternate instead of a primary chart. Separate and
+    Progressive accept assigned alternate charts on the same path with shared song checks.
     """
 
     display_name = 'Allow Alternates'
     default = 1
 
 
-class PathUnlocks(Toggle):
-    """Replace Practice filler with per-song unlocks for nonstarting allowed paths.
+class PathUnlockMode(Choice):
+    """Single Chart assigns one eligible chart per song, opened by its song unlock.
 
-    Requires enough existing filler slots; add accuracy stars or starting paths if needed.
-    Missing actual parts remain unavailable even after their path item is received.
+    Separate uses song unlocks plus named unlocks for additional paths. Progressive uses
+    repeated per-song items: first opens Starting Paths, then remaining allowed paths in
+    Lead, Rhythm, Bass order. Starting songs already own the first stage. Both path modes
+    need enough filler slots; add stars or starting paths if generation rejects the budget.
+    Missing charts remain unavailable; Progressive does not skip their fixed stage.
     """
+    display_name = 'Path Unlock Mode'
+    option_single_chart = 0
+    option_separate = 1
+    option_progressive = 2
+    default = 0
 
-    display_name = 'Path Unlocks'
+
+class RemovedPathUnlocks(Removed):
+    """Migration guard, hidden from templates; never interpret old toggles as a default mode."""
+    def __init__(self, value):
+        if value:
+            raise ValueError('Remove path_unlocks and progressive_path_unlocks. Use path_unlock_mode: '
+                             'single_chart (old false/false), separate (true/false), or progressive (true/true).')
+        super().__init__(value)
 
 
-class ProgressivePathUnlocks(Toggle):
-    """Use repeated per-song unlock items instead of separate song and path items.
-
-    Requires Path Unlocks. First stage opens Starting Paths; later stages add remaining
-    allowed paths in Lead, Rhythm, Bass order. Starting songs begin at stage one.
-    Missing charts remain unavailable at their fixed stage.
-    """
-    display_name = 'Progressive Path Unlocks'
+class RemovedProgressivePathUnlocks(RemovedPathUnlocks):
+    pass
 
 
 class StartingPaths(AllowedPaths):
     """Paths available when each song opens. Must be a subset of Allowed Paths.
 
-    Used only with Path Unlocks. Assignment requires an eligible primary chart in at
-    least one starting path; missing other paths do not exclude the song.
+    Used only in Separate/Progressive mode; Single Chart uses Allowed Paths instead.
+    Progressive opens this whole set at stage one. Assignment requires an eligible primary
+    chart in at least one starting path; missing other paths do not exclude the song.
     """
 
     display_name = 'Starting Paths'
@@ -190,7 +203,10 @@ class ExcludedArrangementIds(OptionSet):
 
 
 class RerollStartingPoints(Range):
-    """Initial re-roll currency, separate from AP hint points."""
+    """Initial re-roll currency, separate from AP hint points.
+
+    Set starting points and points per check to zero, with positive costs, to prevent purchases.
+    """
     display_name = 'Re-roll Starting Points'
     range_start = 0
     range_end = 10000
@@ -210,7 +226,11 @@ class RerollCost(RerollStartingPoints):
 
 
 class RerollPartialCost(RerollStartingPoints):
-    """Cost with some checks cleared; cannot be lower than Re-roll Cost. Cleared checks stay cleared."""
+    """Cost with some AP checks cleared; cannot be lower than Re-roll Cost.
+
+    Cleared checks stay cleared. Fully AP-cleared songs cannot be re-rolled, even if they
+    still need gameplay goal evidence. This option does not change that eligibility rule.
+    """
     display_name = 'Partial Re-roll Cost'
     default = 10
 
@@ -227,8 +247,7 @@ class RocksmithOptions(PerGameCommonOptions):
     tuning_filter: TuningFilter
     allowed_paths: AllowedPaths
     allow_alternates: AllowAlternates
-    path_unlocks: PathUnlocks
-    progressive_path_unlocks: ProgressivePathUnlocks
+    path_unlock_mode: PathUnlockMode
     starting_paths: StartingPaths
     excluded_song_keys: ExcludedSongKeys
     excluded_arrangement_ids: ExcludedArrangementIds
@@ -236,3 +255,15 @@ class RocksmithOptions(PerGameCommonOptions):
     reroll_points_per_check: RerollPointsPerCheck
     reroll_cost: RerollCost
     reroll_partial_cost: RerollPartialCost
+    # Reject obsolete keys explicitly, including false, without exporting them as options.
+    path_unlocks: RemovedPathUnlocks
+    progressive_path_unlocks: RemovedProgressivePathUnlocks
+
+
+OPTION_GROUPS = [
+    OptionGroup('Songs and Goals', [SongCheckCount, StartingSongCount, GoalSongCount, GoalRequiresAllAccuracyStars]),
+    OptionGroup('Paths and Arrangements', [PathUnlockMode, AllowedPaths, StartingPaths, AllowAlternates]),
+    OptionGroup('Accuracy Stars', [AccuracyStars, AccuracyLowPercent, AccuracyHighPercent]),
+    OptionGroup('Catalog Eligibility', [TuningFilter, ExcludedSongKeys, ExcludedArrangementIds]),
+    OptionGroup('Re-roll Economy', [RerollStartingPoints, RerollPointsPerCheck, RerollCost, RerollPartialCost]),
+]

@@ -19,7 +19,7 @@ from test_paths import path_catalog, path_world
 
 
 def world(**options):
-    return path_world(progressive_path_unlocks=True, **options)
+    return path_world(**{'path_unlock_mode': 'progressive', **options})
 
 
 class ProgressiveGenerationTests(unittest.TestCase):
@@ -67,7 +67,7 @@ class ProgressiveGenerationTests(unittest.TestCase):
         for primary in (['lead'], ['bass'], ['rhythm'], ['lead', 'bass']):
             mw = setup_multiworld(RocksmithWorld, seed=12374,
                 options={'song_check_count': 4, 'starting_song_count': 1, 'accuracy_stars': 3,
-                         'path_unlocks': True, 'progressive_path_unlocks': True, 'starting_paths': primary})
+                         'path_unlock_mode': 'progressive', 'allowed_paths': list(PATH_ORDER), 'starting_paths': primary})
             value = mw.worlds[1]
             target = next(i for i in range(1, 5) if i not in value.starting_songs)
             state = CollectionState(mw)
@@ -81,7 +81,7 @@ class ProgressiveGenerationTests(unittest.TestCase):
             self.assertTrue(mw.fulfills_accessibility())
 
     def test_invalid_flags_budget_and_schema_eight_compatibility(self):
-        for options in ({'path_unlocks': False}, {'accuracy_stars': 0},
+        for options in ({'accuracy_stars': 0},
                         {'starting_paths': ['bass'], 'allowed_paths': ['lead']}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 world(**options)

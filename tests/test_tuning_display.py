@@ -66,7 +66,7 @@ class TuningSearchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_legacy_single_chart_uses_catalog_tuning_without_mutating_map(self):
         self.ctx.slot_data = path_world(song_check_count=1, starting_song_count=1,
-                                       path_unlocks=False, allowed_paths=['lead'], allow_alternates=False).fill_slot_data()
+                                       path_unlock_mode='single_chart', allowed_paths=['lead'], allow_alternates=False).fill_slot_data()
         self.ctx.mapping = build_mapping(self.catalog, self.ctx.slot_data, IDENTITY)
         self.assertIsNone(self.ctx.mapping['assignments'][0]['tuning'])
         before = deepcopy(self.ctx.mapping)

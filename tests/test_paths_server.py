@@ -22,7 +22,8 @@ class PathServerTests(GameplayServerTestBase):
     modern_progression = True
     player_yaml = ('name: RocksmithPlayer\ngame: Rocksmith 2014\nRocksmith 2014:\n'
                    '  song_check_count: 2\n  starting_song_count: 1\n  accuracy_stars: 3\n'
-                   '  path_unlocks: true\n  starting_paths: [lead]\n  allow_alternates: true\n')
+                   '  path_unlock_mode: separate\n  allowed_paths: [lead, rhythm, bass]\n'
+                   '  starting_paths: [lead]\n  allow_alternates: true\n')
 
     def gameplay_catalog(self):
         return path_catalog()

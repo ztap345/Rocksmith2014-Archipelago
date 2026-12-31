@@ -43,7 +43,8 @@ def path_catalog(count=3, missing=()):
 def path_world(**options):
     return setup_multiworld(RocksmithWorld, seed=12367,
                             options={'song_check_count': 3, 'accuracy_stars': 3,
-                                     'path_unlocks': True, **options}).worlds[1]
+                                     'path_unlock_mode': 'separate', 'allowed_paths': list(PATH_ORDER),
+                                     'tuning_filter': 'all', **options}).worlds[1]
 
 
 class PathGenerationTests(unittest.TestCase):
@@ -88,15 +89,17 @@ class PathGenerationTests(unittest.TestCase):
                 validate_slot_data({**data, **change})
         with self.assertRaises(ValueError):
             validate_slot_data({**data, 'schema_version': 6})
-        old = pre_path_slot_data(path_world(path_unlocks=False).fill_slot_data())
+        old = pre_path_slot_data(path_world(path_unlock_mode='single_chart').fill_slot_data())
         self.assertEqual(validate_slot_data(old), old)
 
     def test_fill_with_path_items_and_shared_star_goals(self):
         for seed in (0, 1, 12367):
             mw = setup_multiworld([RocksmithWorld, RocksmithWorld], seed=seed,
-                                  options=[{'song_check_count': 4, 'accuracy_stars': 3, 'path_unlocks': True,
+                                  options=[{'song_check_count': 4, 'accuracy_stars': 3, 'path_unlock_mode': 'separate',
+                                            'allowed_paths': list(PATH_ORDER),
                                             'goal_requires_all_accuracy_stars': True},
-                                           {'song_check_count': 3, 'accuracy_stars': 1, 'path_unlocks': True,
+                                           {'song_check_count': 3, 'accuracy_stars': 1, 'path_unlock_mode': 'separate',
+                                            'allowed_paths': list(PATH_ORDER),
                                             'starting_paths': ['lead', 'rhythm']}])
             distribute_items_restrictive(mw)
             self.assertFalse(mw.get_unfilled_locations())
