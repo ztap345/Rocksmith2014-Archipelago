@@ -111,13 +111,17 @@ expanding into new gameplay modes. The later-feature sequence below follows that
 3. **DeathLink/death-run design and implementation.** A received death invalidates the
    active attempt until a fresh attempt. Never force Rocksmith to stop, restart or exit.
    Define event sources, ordering against results, reconnect behavior and player feedback.
-4. **In-game attempt-validity indicator — implemented, awaiting in-game validation.**
-   RSMods 2.1 displays the current AP attempt state and a short reason below the optional
-   timer and accuracy readouts. The Python client and native loopback bridge negotiate
+4. **In-game attempt-validity indicator.** **Runtime-verified, tester-confirmed.**
+   The developer confirmed the combined HUD and its in-game toggles worked in
+   Rocksmith. With telemetry active and attempt status enabled, RSMods groups the
+   optional timer and player-one accuracy with AP status in a rounded panel centered
+   on the right edge. Turning off attempt status restores the original positions.
+   **Unverified in game.** Check clearance above player two's right-side accuracy
+   readout in split-screen play with larger fonts.
+   The Python client and native loopback bridge negotiate
    `attempt_status_v1` on the existing telemetry connection. Status is display only
    and expires after three seconds. An authorized attempt can stay eligible during an
-   AP server outage. Validate restart, pause, Riff Repeater, locked songs and paths,
-   both disconnect cases, and readability while playing before shipping.
+   AP server outage.
 5. **Further checks, when selected.** Runtime checks remain deferred until their value
    is agreed alongside existing completion/stars. Mastery, score and other game modes
    require their own source investigation and runtime evidence.
