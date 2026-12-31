@@ -187,7 +187,7 @@ Keep design decisions there so this README does not become a second planning doc
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.8.1** contains both the generation world and
+`dist/rocksmith.apworld` version **0.9.0** contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed
@@ -1574,3 +1574,63 @@ Labels use string offsets; separate pitch calibration metadata is not shown. Lon
 labels shorten instead of adding row height, with full values in details. No tuning filter,
 sort, assignment or progression changes were introduced. The packaged suite now passes
 **263 tests**, and stock GUI searches/normal/narrow captures passed with both goal rules.
+
+## Progressive per-song unlocks (0.9.0 candidate)
+
+Progressive mode replaces a song's separate song/path items with repeated copies of
+`Song NN Progressive Unlock`. Enable both settings when generating a new room:
+
+```yaml
+Rocksmith 2014:
+  accuracy_stars: 3
+  path_unlocks: true
+  progressive_path_unlocks: true
+  starting_paths: [bass]
+  allowed_paths: [lead, rhythm, bass]
+  allow_alternates: true
+```
+
+The first copy opens the song with every configured starting path. Each later copy adds
+one remaining allowed path in **Lead → Rhythm → Bass** order. Bass starts therefore give
+Bass → Lead → Rhythm. Lead+Bass starts give Lead+Bass → Rhythm. Starting songs begin at
+stage one without receiving an item; only their remaining stages enter the pool. Extra
+copies stop advancing at the last stage. Copies for another song never affect this one.
+Alternates share access, completion and stars with their path/song as before. Upgrades
+apply to fresh attempts; they do not make an already-ineligible attempt count.
+
+`progressive_path_unlocks` defaults false and requires `path_unlocks: true`. It uses the
+same filler budget as the corresponding named-path configuration and adds no locations.
+With 40 songs, three initially open, three stars and one starting path, the pool contains
+117 progressive copies and 43 Practice Tokens (plus the separately locked Encore Clear):
+37 copies classified progression open the locked songs; 80 useful copies provide optional
+paths. This matches the previous 37 song items + 80 path items + 43 filler slots. An
+insufficient item budget still fails generation with guidance rather than adding checks.
+
+Assignment still requires an eligible primary chart in at least one starting path.
+Missing charts remain Unavailable at their configured stage; catalog changes never silently
+reorder stages. A missing Lead stage can therefore add no playable part before the later
+Rhythm stage. This retains the prototype's missing-part limitation; catalog-informed item
+generation, custom ordering and a reverse flag remain deferred.
+
+Indexed item history determines the stage, so reconnect and history replay do not grant
+extra stages. Song details and `/songs` show the current stage, next path and item name.
+Re-rolls retain progress by song number, including its progressive stage. Goals and
+accuracy checks remain shared across paths and still require the established gameplay
+evidence. Existing item IDs remain defined; new progressive IDs use a separate range.
+
+New rooms use slot-data schema 9 and need the updated client. Schemas 1–8 retain named
+song/path access; rooms with progressive mode disabled also keep that access model. No
+RSMods change, rebuild/deployment, catalog rescan or new dependency is needed.
+
+**Local runtime-verified:** all **276 packaged tests passed**, including eleven current
+native transport/HUD harness tests. Coverage includes item balance/classification,
+generation fill/accessibility, primary sets/allowed subsets, first-stage access, caps,
+missing parts, history replay, mid-attempt rejection, alternate rewards, re-roll carry-over,
+real server-save recovery and schema-8 compatibility. Stock Archipelago 0.6.8 GUI/AP checks
+passed Bass-first and combined Lead+Bass starts, including useful-flagged copies and
+reconnect. The matching current native test harness is under `build/hud-tests/`; the older
+pre-HUD production harness does not support the current HUD commands.
+**Runtime-verified, tester-confirmed:** the developer followed
+[the explicit progressive test](docs/progressive-paths-test.md) exactly and reported
+everything worked as expected. Rocksmith, client, server and launcher were closed
+afterwards. This is tester confirmation, without a new independent log/ledger audit.

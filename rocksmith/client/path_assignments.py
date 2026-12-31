@@ -7,6 +7,7 @@ from .catalog import parse_tuning, tuning_allowed, tuning_family, normalize_id, 
 from ..policies import arrangement_filters
 from ..paths import PATH_ORDER, path_item_name
 from .tuning import chart_tuning
+from ..progressive import enabled as progressive, stages, item_name as progressive_name
 
 ALGORITHM = 'sha256-paths-v1'
 
@@ -130,6 +131,12 @@ def path_local_issues(mapping, catalog):
 def path_presentation(row, data, song, owned_paths, song_open, catalog):
     available = available_charts(row, catalog)
     summary, details = [], []
+    if progressive(data):
+        order = stages(data)
+        current = sum(set(group) <= set(owned_paths) for group in order) if song_open else 0
+        following = ' + '.join(path.title() for path in order[current]) if current < len(order) else 'All paths unlocked'
+        details.append(f'Progressive stages: {current}/{len(order)}. Next: {following}.')
+        details.append(f'Item: {progressive_name(song)}')
     for path in PATH_ORDER:
         if path not in data['allowed_paths']:
             continue
@@ -137,7 +144,11 @@ def path_presentation(row, data, song, owned_paths, song_open, catalog):
         state = ('Unavailable' if not charts else 'Song locked' if not song_open else
                  'Unlocked' if path in owned_paths else 'Locked')
         summary.append(f'{path.title()}: {state}')
-        item = 'Starting path' if path in data['starting_paths'] else path_item_name(song, path)
+        if progressive(data):
+            number = next(index for index, group in enumerate(stages(data), 1) if path in group)
+            item = f'{progressive_name(song)} — stage {number}'
+        else:
+            item = 'Starting path' if path in data['starting_paths'] else path_item_name(song, path)
         details.append(f'{path.title()}: {state} — {item}')
         for chart in row['charts']:
             if chart['route'].lower() == path:

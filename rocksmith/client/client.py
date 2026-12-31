@@ -24,13 +24,14 @@ from ..paths import validate_paths, unlocked_paths
 from ..rerolls import validate_rerolls
 from .rerolls import RerollManager
 from .goal_progress import GoalProgress
+from ..progressive import access_name
 
 logger = logging.getLogger("Client")
 
 
 def validate_slot_data(data: object) -> dict:
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in range(1, 9):
-        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–8.")
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in range(1, 10):
+        raise ValueError("Unsupported Rocksmith slot-data schema; expected version 1–9.")
     arrangement_filters(data)
     policy = data.get("tuning_filter", "all" if data["schema_version"] == 1 else None)
     if not isinstance(policy, str) or policy not in TUNING_FILTERS:
@@ -483,7 +484,7 @@ class RocksmithContext(CommonContext):
                 lines.append(details)
             if self.slot_data["schema_version"] >= 4:
                 index = self.slot_data['checks'].index(check) + 1
-                lines.append("Access item: " + (song_unlock_name(index) if check['required_item_id'] is not None else "Starting song"))
+                lines.append("Access item: " + (access_name(self.slot_data, index) if check['required_item_id'] is not None else "Starting song"))
             for tier, star in enumerate(star_checks(self.slot_data, self.slot_data['checks'].index(check) + 1), 1):
                 status = ('Completed' if star['location_id'] in self.checked_locations else
                           'Pending AP confirmation' if star['location_id'] in pending else 'Not completed')

@@ -6,8 +6,19 @@ import zlib
 from Utils import restricted_dumps, restricted_loads
 
 
-def pre_path_slot_data(data):
+def pre_progressive_slot_data(data):
     data = deepcopy(data)
+    if data['schema_version'] >= 9:
+        data['schema_version'] = 8
+        data.pop('progressive_path_unlocks')
+        for index, check in enumerate(data['checks'], 1):
+            if check['required_item_id'] is not None:
+                check['required_item_id'] = 0x52530200 + index
+    return data
+
+
+def pre_path_slot_data(data):
+    data = pre_progressive_slot_data(data)
     for key in ('reroll_starting_points', 'reroll_points_per_check', 'reroll_cost', 'reroll_partial_cost'):
         data.pop(key, None)
     if data['schema_version'] >= 7:

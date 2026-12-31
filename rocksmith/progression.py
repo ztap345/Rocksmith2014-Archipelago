@@ -23,6 +23,7 @@ def unlocked_locations(slot_data, received_ids):
 
 
 def validate_progression(data):
+    from .progressive import access_id
     checks = data["checks"]
     if data["schema_version"] < 4:
         for index, check in enumerate(checks):
@@ -34,7 +35,7 @@ def validate_progression(data):
     for index, check in enumerate(checks, 1):
         required = check.get("required_item_id")
         if ("required_item_id" not in check or "required_song_unlocks" in check
-                or (required is not None and (type(required) is not int or required != SONG_UNLOCK_IDS[index]))):
+                or (required is not None and (type(required) is not int or required != access_id(data, index)))):
             raise ValueError("Invalid song-specific unlock requirement.")
     if not any(check["required_item_id"] is None for check in checks):
         raise ValueError("At least one starting song is required.")

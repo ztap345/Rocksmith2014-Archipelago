@@ -145,6 +145,16 @@ class PathUnlocks(Toggle):
     display_name = 'Path Unlocks'
 
 
+class ProgressivePathUnlocks(Toggle):
+    """Use repeated per-song unlock items instead of separate song and path items.
+
+    Requires Path Unlocks. First stage opens Starting Paths; later stages add remaining
+    allowed paths in Lead, Rhythm, Bass order. Starting songs begin at stage one.
+    Missing charts remain unavailable at their fixed stage.
+    """
+    display_name = 'Progressive Path Unlocks'
+
+
 class StartingPaths(AllowedPaths):
     """Paths available when each song opens. Must be a subset of Allowed Paths.
 
@@ -218,6 +228,7 @@ class RocksmithOptions(PerGameCommonOptions):
     allowed_paths: AllowedPaths
     allow_alternates: AllowAlternates
     path_unlocks: PathUnlocks
+    progressive_path_unlocks: ProgressivePathUnlocks
     starting_paths: StartingPaths
     excluded_song_keys: ExcludedSongKeys
     excluded_arrangement_ids: ExcludedArrangementIds

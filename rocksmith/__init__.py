@@ -1,6 +1,7 @@
 """Generation and lazy launcher registration; gameplay networking stays in the client."""
 
 from worlds.AutoWorld import World
+from BaseClasses import ItemClassification
 
 from . import items, regions, rules
 from .locations import LOCATION_NAME_TO_ID
@@ -10,6 +11,7 @@ from .progression import SONG_UNLOCK_IDS, ENCORE_LOCATION_NAME, song_unlock_name
 from .accuracy import thresholds
 from .paths import path_item_name, validate_paths
 from .rerolls import FIELDS as REROLL_FIELDS, validate_rerolls
+from .progressive import item_name as progressive_name, PROGRESSIVE_ITEM_IDS
 
 
 class RocksmithWorld(World):
@@ -47,9 +49,19 @@ class RocksmithWorld(World):
 
     def create_items(self) -> None:
         count = self.options.song_check_count.value
-        self.multiworld.itempool.extend(self.create_item(song_unlock_name(index))
+        if self.options.progressive_path_unlocks:
+            for song in range(1, count + 1):
+                # The first copy opens a locked song; later copies are optional path access.
+                copies = 1 + len(self.path_items) - int(song in self.starting_songs)
+                for copy in range(copies):
+                    item = self.create_item(progressive_name(song))
+                    if song in self.starting_songs or copy > 0:
+                        item.classification = ItemClassification.useful
+                    self.multiworld.itempool.append(item)
+        else:
+            self.multiworld.itempool.extend(self.create_item(song_unlock_name(index))
                                        for index in range(1, count + 1) if index not in self.starting_songs)
-        self.multiworld.itempool.extend(self.create_item(path_item_name(song, path))
+            self.multiworld.itempool.extend(self.create_item(path_item_name(song, path))
                                        for song in range(1, count + 1) for path in self.path_items)
         filler = len(self.starting_songs) + count * (len(self.accuracy_thresholds) - len(self.path_items))
         self.multiworld.itempool.extend(self.create_item('Practice Token') for _ in range(filler))
@@ -68,7 +80,8 @@ class RocksmithWorld(World):
     def fill_slot_data(self) -> dict:
         count = self.options.song_check_count.value
         return {
-            "schema_version": 8,
+            "schema_version": 9,
+            "progressive_path_unlocks": bool(self.options.progressive_path_unlocks.value),
             **{field: getattr(self.options, field).value for field in REROLL_FIELDS},
             "accuracy_thresholds_bps": list(self.accuracy_thresholds),
             "goal_song_count": len(self.goal_songs),
@@ -85,7 +98,8 @@ class RocksmithWorld(World):
             "checks": [
                 {"location_id": LOCATION_NAME_TO_ID[f"Song Check {index:02d}"],
                  "name": f"Song Check {index:02d}", "type": "completion",
-                 "required_item_id": None if index in self.starting_songs else SONG_UNLOCK_IDS[index]}
+                 "required_item_id": None if index in self.starting_songs else (
+                     PROGRESSIVE_ITEM_IDS[index] if self.options.progressive_path_unlocks else SONG_UNLOCK_IDS[index])}
                 for index in range(1, count + 1)
             ],
             "goal_location_id": LOCATION_NAME_TO_ID[ENCORE_LOCATION_NAME],

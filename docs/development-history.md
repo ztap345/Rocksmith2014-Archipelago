@@ -2251,3 +2251,77 @@ Marked the combined milestone and UI feedback items tester-confirmed in the road
 The separate December 29 merge-smoke evidence above remains distinct. Source tests were
 not repeated for this documentation-only confirmation; the recorded packaged baseline
 remains 263 passing tests. No commit or push was executed by the assistant.
+
+## Progressive per-song unlocks — 0.9.0 candidate
+
+The developer selected a first stage containing the configured starting path set, followed
+by remaining allowed paths in fixed Lead → Rhythm → Bass priority. Bass starts therefore
+progress Bass → Lead → Rhythm; Lead+Bass starts progress Lead+Bass → Rhythm. Custom
+ordering/reversal is deferred. **Source-confirmed:** implemented opt-in
+`progressive_path_unlocks` (requires `path_unlocks: true`) in new slot-data schema 9.
+Repeated `Song NN Progressive Unlock` items use a new stable ID range. The initial
+starting songs implicitly own stage one; indexed AP item history supplies later stages,
+independently per song and capped at the last stage. Old schemas 1–8 and progressive-off
+rooms retain named song/path item access. No native protocol, DLL or dependency change.
+
+The item budget is unchanged from equivalent named-path settings: 40 songs, three starting,
+three stars and one starting path need 117 copies plus 43 filler items. Exactly 37 copies
+are progression-classified to open locked songs; 80 optional copies are useful. Generation
+rules require the first copy for locked-song checks and preserve starting-song access.
+Other starting sets reduce the stage/item count; insufficient filler still fails early.
+The first stage opens at least one assigned eligible primary chart under the existing
+assignment rules. Missing extra charts retain their fixed stage and remain unavailable;
+stages never shift based on catalog changes. This preserves the accepted prototype
+missing-part limitation rather than introducing catalog-informed generation implicitly.
+
+Client song/path access, details and `/songs` use the same stage policy. Alternate charts
+still share path access and song rewards; mid-attempt upgrades do not authorize old
+ineligible attempts. Re-rolls retain stages by song number. Existing native-goal evidence,
+AP clearance indicators, tuning/search and negotiated attempt-status behavior are retained.
+
+**Local runtime-verified:** 276 packaged tests passed in 83.993s, including eleven current
+native transport/HUD tests. Nine new focused tests cover budgets/classification, every
+nonempty primary/allowed subset, first-stage/capped/per-song access, restrictive fill and
+accessibility, malformed/schema-8 policies, missing-chart fixed stages, real AP history
+replay, alternate shared rewards, mid-attempt upgrades, re-roll carry-over and server-save
+recovery. Existing HUD access queries also correctly track the new progressive gate.
+Evidence: ignored `build/progressive-tests-final.txt` and `build/progressive-focused.txt`.
+
+The first full packaged attempt used the obsolete pre-HUD production harness and stalled
+on a HUD command. The verified stale test processes were stopped. The existing matching
+`build/hud-tests/GameplayTelemetryBridgeHarness.exe` responded to the HUD protocol and was
+used for the fully passing rerun. RSMods source and binary artifacts were not changed.
+The manual fixture helper also needed a non-stdlib filename and JSON normalization of AP
+server slot data; these were isolated helper corrections, not product behavior changes.
+
+Frozen stock AP 0.6.8 GUI/network checks passed Bass-first stages 0→1→2→3, independent
+starting-song stage one, useful-flagged copies, a combined Lead+Bass stage, item-history
+sync and reconnect. GUI screenshots were inspected. Ignored evidence is under
+`build/progressive/stock-BassFirst.json`, `stock-MultiStart.json`, `stock-bass.txt`,
+`stock-multi.txt` and the stage/recovery PNGs. These are simulated delivery/UI results;
+actual native gameplay for the new mode remains **unverified** until the developer tests.
+
+Prepared seed 12375, room `19070228054675684505`, BassFirst/MultiStart slots and an explicit
+real catalog with South Park Theme's three parts plus 18 And Life's five parts. The
+[explicit guide](progressive-paths-test.md) uses one full 38-second playthrough, a brief
+locked-path check and no full 18 And Life playthrough. Manual save/ledger paths were
+verified fresh. Candidate is based on commit `bae20605f36879b355b5293242862d20b6750fef`
+plus these changes; APWorld SHA-256:
+`0FB623630FB0881D59ADB58DBFBC7B6366141C1FD9E77AEE17FEC711DAD6DB84`.
+No deployment, branch change, commit or push was performed.
+
+### Progressive 0.9.0 manual validation complete
+
+**Runtime-verified, tester-confirmed:** the developer reported following the progressive
+unlock sequence exactly and that everything worked as expected. This confirms first-copy
+song opening, implicit starting-stage credit, Bass → Lead → Rhythm priority, capped copies
+and per-song independence, the combined Lead+Bass starting set, rejection of the old
+attempt after a mid-attempt upgrade, fresh South Park Theme Lead completion and saved-room
+recovery under the stated test conditions. Rocksmith, client, server and launcher were
+confirmed closed afterwards. No independent log/ledger audit was performed for this update.
+
+Marked the progressive milestone complete in the roadmap, README and reproduction guide.
+This does not close the separate full in-game attempt-indicator validation gate, missing-
+part/catalog-informed generation work or deferred ordering options. The existing packaged
+baseline remains 276 passing tests; source tests were not repeated for this documentation-
+only confirmation. No commit or push was executed by the assistant.

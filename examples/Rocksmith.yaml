@@ -20,6 +20,8 @@ Rocksmith 2014:
   allow_alternates: true
   # Replaces Practice filler with path items. Requires enough existing item slots.
   path_unlocks: false
+  # Requires path_unlocks: true. First opens starting_paths, then remaining Lead/Rhythm/Bass.
+  progressive_path_unlocks: false
   # Used only with path_unlocks; paths available whenever each song opens.
   starting_paths: [lead]
   # Separate from AP hint points. First native-earned completion/star checks earn once.

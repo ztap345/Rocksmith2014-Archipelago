@@ -7,6 +7,12 @@ Historical pending-work statements do not override the current decisions here.
 
 ## Current status
 
+Version **0.9.0** adds opt-in progressive per-song unlocks (slot-data schema 9).
+Automated/package/stock-client validation passed. **Runtime-verified, tester-confirmed:**
+the developer followed [the progressive test](progressive-paths-test.md) exactly and
+reported all expected results. This confirmation is tester-attributed, without a new
+independent log/ledger audit.
+
 Version **0.8.0** is runtime-verified, tester-confirmed for **Windows Steam Rocksmith
 2014 Remastered**, including deliberate point-funded song re-rolls.
 Version **0.8.1** changes goals to require gameplay evidence while retaining AP-collected
@@ -24,8 +30,9 @@ Other executable builds, Wine/Proton and fresh-machine distribution remain unver
 completion and goal reporting, reconnect/offline/server-save recovery, catalog scan/load,
 accuracy stars, configurable goals, path unlocks and equivalent alternate charts. Both
 client UIs and native Release opt-in telemetry have passed their recorded manual tests.
-The latest candidate packaged suite passed **263 tests**, including nine Release TCP
-bridge tests. Frozen stock AP 0.6.8 GUI/AP/TCP goal-gate smoke passed for both goal rules.
+The latest candidate packaged suite passed **276 tests**, including eleven native
+transport/HUD tests. Stock AP 0.6.8 progressive item/stage/reconnect checks passed for
+Bass-first and combined Lead+Bass starting sets.
 Individual claims and test conditions are recorded in the history and linked test guides.
 
 ## Architecture and settled behavior
@@ -50,6 +57,10 @@ Individual claims and test conditions are recorded in the history and linked tes
   paths require that song's path items. Accepted alternate charts share path access
   and the song's completion/stars. Bonus/unknown variants are excluded in new rooms.
   **An all-arrangements completion goal is out of scope by the user's decision.**
+- Progressive path unlocks are opt-in and require path unlocks. First stage opens the
+  starting path set; remaining allowed paths follow Lead → Rhythm → Bass. Starting songs
+  begin at stage one. Copies are per song, derived from indexed AP item history and capped
+  at the configured stage count. Schemas 1–8 retain their original unlock model.
 - Path items replace filler without adding locations. Reject insufficient item budgets
   with configuration guidance. Missing parts are an accepted prototype limitation;
   an unlock cannot create a chart that is absent from the catalog.
@@ -60,6 +71,14 @@ Individual claims and test conditions are recorded in the history and linked tes
   behavior and avoid duplicate awards across paths, replays and reconnects.
 
 ## Remaining milestones
+
+**Progressive per-song unlocks (0.9.0): validation complete, tester-confirmed.** The
+developer confirmed the first-copy song opening, Bass-first order, combined starting
+set, mid-attempt upgrade rejection, normal completion and saved recovery by following
+[the explicit sequence](progressive-paths-test.md) exactly.
+The item count/filler budget is unchanged from the equivalent named-path configuration.
+Missing charts remain unavailable at their fixed stage; their stage is not silently
+skipped based on the local catalog. Custom/reverse ordering remains deferred.
 
 **Gameplay-only goals (0.8.1): validation complete, tester-confirmed.** A real run exposed another
 player's auto-collection clearing a remaining goal-song location and triggering Encore.
@@ -105,7 +124,7 @@ expanding into new gameplay modes. The later-feature sequence below follows that
 
 ## Recorded feedback for the next design pass
 
-- **Progressive per-song unlocks — selected design, not implemented.** When enabled,
+- **Progressive per-song unlocks — implemented in 0.9.0, tester-confirmed working.** When enabled,
   the first unlock opens the song with its configured primary/starting path set
   (`starting_paths`). Each subsequent copy opens one remaining allowed path in the
   fixed priority Lead → Rhythm → Bass, skipping paths already in the starting set or
@@ -113,8 +132,9 @@ expanding into new gameplay modes. The later-feature sequence below follows that
   starting Lead+Bass gives Lead+Bass → Rhythm. Initial starting songs begin with that
   first stage already open. Alternates continue to share their path's access and the
   song's completion/stars. Custom ordering or a reverse-order flag is deferred.
-  Model item counts and missing-part handling before implementation, and preserve
-  existing-room behavior. Current song/path gates have not been changed by this design.
+  Count/model and recovery tests passed. Missing charts keep their fixed stage and
+  remain unavailable. Existing rooms retain their original access rules; only newly
+  generated schema-9 rooms with progressive mode enabled use the new items.
 - **Path unlock icons — implemented in 0.8.1, tester-confirmed working.** Songs uses
   open/closed lock icons for path access and a minus-circle for an unavailable part.
   Text status remains in row details/CLI; song access, completion and stars stay separate.

@@ -194,6 +194,7 @@ class RerollServerTests(GameplayServerTestBase):
         self.host.stored_data.clear()  # A schema-7 room, rather than an edited schema-8 save.
         data = self.host.slot_data[1]
         data['schema_version'] = 7
+        data.pop('progressive_path_unlocks')
         for field in ('reroll_starting_points', 'reroll_points_per_check', 'reroll_cost', 'reroll_partial_cost'):
             data.pop(field)
         await self.join()

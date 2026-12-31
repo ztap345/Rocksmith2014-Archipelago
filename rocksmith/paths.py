@@ -16,6 +16,9 @@ def enabled(data):
 
 
 def unlocked_paths(data, song, received_ids):
+    from .progressive import enabled as progressive, stage, stages
+    if progressive(data):
+        return {path for group in stages(data)[:stage(data, song, received_ids)] for path in group}
     if not enabled(data):
         return set(data.get('allowed_paths', PATHS))
     owned = set(received_ids)
@@ -24,6 +27,13 @@ def unlocked_paths(data, song, received_ids):
 
 
 def validate_paths(data):
+    if data['schema_version'] >= 9:
+        if type(data.get('progressive_path_unlocks')) is not bool:
+            raise ValueError('Invalid progressive_path_unlocks flag.')
+        if data['progressive_path_unlocks'] and data.get('path_unlocks') is not True:
+            raise ValueError('Progressive Path Unlocks requires path_unlocks: true.')
+    elif 'progressive_path_unlocks' in data:
+        raise ValueError('Progressive path unlocks require slot-data schema 9.')
     if data['schema_version'] < 7:
         if any(key in data for key in ('path_unlocks', 'starting_paths', 'allow_alternates')):
             raise ValueError('Path options and allow_alternates require slot-data schema 7.')

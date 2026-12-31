@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from .assignments import local_issues
-from ..progression import song_unlock_name
+from ..progressive import access_name, enabled as progressive, item_name as progressive_name
 from ..accuracy import star_checks, percent_text
 from .tuning import chart_tuning, search_text
 
@@ -52,7 +52,7 @@ def song_rows(ctx):
         clearance = ('Completed' if location in ctx.checked_locations else
                      'Pending AP confirmation' if location in pending else 'Not completed')
         if modern:
-            item = song_unlock_name(index) if check['required_item_id'] is not None else 'Starting song'
+            item = access_name(ctx.slot_data, index) if check['required_item_id'] is not None else 'Starting song'
         else:
             count = check['required_song_unlocks']
             item = f'{count} Song Unlocks' if count else 'Starting song'
@@ -69,6 +69,8 @@ def song_rows(ctx):
             from .path_assignments import path_presentation
             arrangement, path_details = path_presentation(assignment, ctx.slot_data, index, ctx.song_paths(index),
                                                          location in unlocked, ctx.catalog)
+            if progressive(ctx.slot_data):
+                item = progressive_name(index) + (' (starting stage already open)' if check['required_item_id'] is None else '')
             path_tunings = tuple((path.title(), ' / '.join(dict.fromkeys(
                 chart_tuning(chart, ctx.catalog) for chart in assignment['charts'] if chart['route'].lower() == path)))
                 for path in ctx.slot_data['allowed_paths'])
