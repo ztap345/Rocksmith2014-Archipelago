@@ -74,6 +74,7 @@ class SongCapacityTests(unittest.TestCase):
         data = setup_multiworld(RocksmithWorld, seed=12378).worlds[1].fill_slot_data()
         old = deepcopy(data)
         old['schema_version'] = 9
+        old.pop('death_link')
         old['goal_location_id'] = 0x525301FF
         for index, check in enumerate(old['checks'], 1):
             if check['required_item_id'] is not None:

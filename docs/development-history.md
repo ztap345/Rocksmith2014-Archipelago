@@ -2432,3 +2432,78 @@ performance. The separate 1,000-song automated/frozen checks remain the capacity
 Updated the roadmap, allocation guide and manual test guide. No source changed and
 tests were not repeated for this documentation-only confirmation. The 287-test packaged
 baseline remains applicable. No commit or push was executed by the assistant.
+
+### DeathLink implementation (0.11.0)
+
+The developer deferred distribution/fresh-machine validation because another machine
+is unavailable and selected DeathLink next. Receive-only implementation was explicitly
+authorized first. During implementation the developer added an outgoing trigger and
+selected: final accuracy strictly below the lowest configured star threshold sends a
+death, invalidates the attempt and awards no new checks/goal evidence; stars disabled
+means no outgoing deaths. This expands the initial receive-only scope by explicit
+tester answers. Goals and prior earned checks remain intact.
+
+**Source-confirmed:** added `death_link` default false in a Linked Events option group,
+new slot-data schema 11 and version 0.11.0, without changing the 0.10.0 ID layout. Older
+schema-10 rooms omit the option and stay disabled. CommonClient's tag/update/receive/send
+hooks are reused. The Python runtime tracks the current observed open game/pause attempt,
+persists incoming invalidation into its existing SQLite claim, and maps the reason to
+the already supported native DeathLink HUD status. Menus do not bank penalties. A settled
+attempt cannot reopen from a stale snapshot; late old results cannot close a newer attempt.
+Incoming event validation and a bounded duplicate history prevent malformed/repeated
+events from invalidating later attempts. Subscription is cleared on session/server reset.
+
+The minimum threshold is frozen with the attempt authorization. A below-minimum eligible
+result atomically records a failed claim/decision with no new awards or goal evidence.
+Unusable final accuracy cannot pass that minimum but does not send a death. Already
+invalid attempts do not send or echo deaths. Accepted results are immutable; ordering
+is the client's processing order, not an inferred comparison of AP/native clocks.
+Only a newly recorded accuracy failure schedules a notification, scoped to the same
+connected room. DeathLink has no delivery ACK: a lost connection/crash can lose that
+notification; it is not replayed later. Failed results remain durable. No new dependencies,
+native source changes, offsets or gameplay-control messages were added.
+
+**Local runtime-verified:** all **301 packaged tests passed**, including twelve native
+bridge/HUD harness tests (one new DeathLink reason/display test). New unit/server coverage
+includes playing/pause invalidation, menus/fresh attempts, durable store reopening and
+reconnect, results ordering, malformed/duplicate events, no echo, threshold freezing,
+59/60/61% behavior, unavailable counters, outgoing deduplication and reward/goal isolation.
+One old schema-7 fixture needed the new flag removed explicitly. Initial peer tests used
+CommonContext without a game-specific authentication implementation, then exposed a
+subscription race before assignment readiness. The fixture now uses RocksmithContext,
+waits for readiness before subscribing and cleans up on setup failures. No product
+behavior was weakened to satisfy those tests.
+
+Frozen stock AP 0.6.8/Python 3.13.15 passed paused incoming death/HUD-reason generation,
+no echo, durable reconnect, one outgoing death at 59%, no resend on replay, completion
+at exactly 60%, and stars-disabled receive-only behavior. Telemetry in that check was
+simulated. Native harness output confirmed `AP Invalid` / `DeathLink received` using
+the existing binary. The local manual peer also connected and sent successfully in
+a temporary unsaved source-framework session.
+
+Prepared fresh seed 12380, room 50099443553929396725, slots DeathReceive/DeathAccuracy/
+DeathPeer, using real South Park Theme Lead metadata. The combined guide is
+`docs/deathlink-test.md`. Manual saves/ledgers are separate from automated evidence.
+Ignored logs: `build/deathlink-tests-final.txt`, `build/deathlink/stock-results.json`,
+`build/deathlink/stock.txt` and `build/deathlink/peer-check.txt`. Candidate SHA-256:
+`54BA14A6FCDDC742B964BEE6F650E0CE1FE4DB3E4C73B65AFBF197A53EF6A364`.
+In-game validation remains **unverified**. No normal installation, deployment, commit
+or push was performed by the assistant.
+
+### DeathLink 0.11.0 manual validation complete
+
+**Runtime-verified, tester-confirmed:** the developer reported following the full
+DeathLink sequence exactly and that everything worked as expected. Rocksmith, client,
+server, launcher and test peer were confirmed closed afterwards. Under the prepared
+South Park Theme conditions this confirms menu deaths do not bank, paused incoming
+deaths invalidate the current attempt without controlling the game, invalid attempts
+earn nothing and do not echo, a fresh stars-disabled attempt completes and goals,
+reconnect preserves progress, a below-60% eligible finish sends a death with no new
+progress, and reopening the client does not resend the failed result's death.
+
+This is attributed to the tester, without an independent log/ledger audit. The guide's
+optional successful accuracy-slot run is not separately claimed. Exactly-60% passing,
+counter-failure handling and other edge cases retain their automated evidence.
+Updated the roadmap/test guide. No source changed; the 301-test packaged baseline
+remains applicable and tests were not repeated for documentation-only confirmation.
+No commit or push was executed by the assistant.

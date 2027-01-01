@@ -10,7 +10,7 @@ import sqlite3
 from NetUtils import ClientStatus
 from websockets.exceptions import ConnectionClosed
 from ..items import ITEM_NAME_TO_ID
-from ..accuracy import final_accuracy, star_checks
+from ..accuracy import final_accuracy, star_checks, percent_text
 from ..progression import goal_checks
 from .assignments import storage_key
 from .catalog import normalize_id
@@ -18,6 +18,7 @@ from .telemetry import ATTEMPT_STATUS_CAPABILITY, PROTOCOL, EventStore, run as r
 from .catalog_storage import default_gameplay_path
 
 logger = logging.getLogger("Client")
+DEATHLINK_ACCURACY_FAILURE = 'Accuracy below DeathLink minimum'
 
 HUD_INACTIVE_REASONS = {"unassigned", "no_objectives"}
 HUD_CLAIM_REASONS = {
@@ -25,6 +26,7 @@ HUD_CLAIM_REASONS = {
     "AP room changed": "room_changed",
     "Assigned song was re-rolled": "rerolled",
     "Native result journal gap": "journal_gap",
+    "DeathLink received": "deathlink",
 }
 HUD_NATIVE_REASONS = {
     "riff_repeater_opened": "riff_repeater",
@@ -176,8 +178,17 @@ class GameplayStore(EventStore):
         proof = set()
         accuracy = None
         if location is not None:
-            proof.add(location)
             row = next(row for row in json.loads(claim['allowed']) if row['persistent_id'] == claim['arrangement'])
+            minimum = row.get('death_link_minimum_bps')
+            if minimum is not None:
+                accuracy = final_accuracy(data)
+                _, hits, total = accuracy
+                if hits is None:
+                    reason, location = 'DeathLink minimum accuracy could not be verified', None
+                elif hits * 10000 < total * minimum:
+                    reason, location = DEATHLINK_ACCURACY_FAILURE, None
+        if location is not None:
+            proof.add(location)
             if row.get('completion_pending', True):
                 awards.add(location)
             stars = row.get('accuracy_stars', [])
@@ -191,6 +202,9 @@ class GameplayStore(EventStore):
                     proof.update(star['location_id'] for star in [*stars, *goal_stars]
                                  if hits * 10000 >= total * star['threshold_bps'])
         with self.connection:
+            if claim and reason in (DEATHLINK_ACCURACY_FAILURE, 'DeathLink minimum accuracy could not be verified'):
+                self.connection.execute('UPDATE attempt_claims SET invalid=COALESCE(invalid,?) '
+                                        'WHERE session=? AND attempt=?', (reason, session, data['attempt_id']))
             self.connection.execute("INSERT INTO completion_decisions VALUES (?,?,?,?,?,?)",
                                     (session, event, reason, claim["room"] if claim else None,
                                      claim["mapping"] if claim else None, location))
@@ -244,6 +258,8 @@ class AttemptGate:
         self.hud_start_sampled = False
         self.hud_arrangement = None
         self.journal_gap_attempt = None
+        self.active_attempt = None
+        self.settled_attempt = 0
 
     def clear_authorization(self):
         self.previous_scope, self.previous_allowed = None, []
@@ -258,6 +274,7 @@ class AttemptGate:
                                 and ATTEMPT_STATUS_CAPABILITY in capabilities)
             return None
         if kind == "gap":
+            self.active_attempt = None
             self.store.invalidate_session(session, "Native result journal gap")
             self.journal_gap_attempt = self.previous_id
             self.previous_id = None
@@ -268,12 +285,18 @@ class AttemptGate:
             self.hud_arrangement = None
             return None
         if kind == "result":
+            attempt_id = message['data'].get('attempt_id')
+            if positive(attempt_id):
+                self.settled_attempt = max(self.settled_attempt, attempt_id)
+                if self.active_attempt == (session, attempt_id):
+                    self.active_attempt = None
             return self.store.decide(message)
         if kind != "snapshot":
             return None
         data = message["data"]
         attempt = data.get("attempt", {})
         attempt_id, elapsed = attempt.get("id"), data.get("elapsed_ms")
+        self.active_attempt = None
         if data.get("status") != "observing" or not positive(attempt_id, True) or not positive(elapsed, True):
             self.previous_id = None
             self.clear_authorization()
@@ -281,6 +304,9 @@ class AttemptGate:
             self.hud_start_sampled = False
             self.hud_arrangement = None
             return None
+        if (positive(attempt_id) and attempt_id > self.settled_attempt and attempt.get('open') is True
+                and data.get('menu') in {'LearnASong_Game', 'LearnASong_Pause'}):
+            self.active_attempt = (session, attempt_id)
         scope, allowed = self.authorization()
         new_attempt = self.previous_id is not None and attempt_id > self.previous_id
         if self.hud_enabled:
@@ -331,6 +357,38 @@ class GameplayRuntime:
         self.status = f"Waiting for Rocksmith on 127.0.0.1:{port}"
         self.last_decision = ""
         self.tasks = []
+        self.deathlink_tasks = set()
+
+    async def _send_accuracy_death(self, scope, minimum):
+        # DeathLink is transient and has no delivery ACK. Do not replay an old death
+        # after reconnect or a room change; the persisted result remains failed.
+        ctx = self.ctx
+        if (not ctx.slot_data or not ctx.slot_data.get('death_link') or not ctx.server
+                or not ctx.server.socket.open
+                or scope != (ctx.mapping_key, ctx.gameplay_mapping_hash or ctx.mapping_hash)):
+            return
+        try:
+            await ctx.send_death(f'{ctx.player_names[ctx.slot]} finished below {percent_text(minimum)} accuracy')
+        except ConnectionClosed:
+            logger.warning('DeathLink notification was interrupted; the failed result remains recorded')
+
+    def receive_deathlink(self):
+        """Persist the current claim's invalidation before returning to network dispatch.
+
+        Results already decided are immutable; a death is never queued for a future
+        attempt. The first committed reason wins, as with other invalidations.
+        """
+        key = self.gate.active_attempt
+        if key is None:
+            return False
+        claim = self.store.claim(*key)
+        scope = (self.ctx.mapping_key, self.ctx.gameplay_mapping_hash or self.ctx.mapping_hash)
+        if (not claim or claim['invalid'] or (claim['room'], claim['mapping']) != scope):
+            return False
+        self.store.invalidate(*key, 'DeathLink received')
+        self.status = 'DeathLink received; start a fresh attempt to earn checks'
+        self.last_decision = self.status
+        return True
 
     def authorization(self):
         ctx = self.ctx
@@ -341,6 +399,8 @@ class GameplayRuntime:
         # Do not change the room's persisted arrangement mapping or its fingerprint.
         allowed = []
         unlocked = ctx.unlocked_song_locations
+        thresholds = ctx.slot_data.get('accuracy_thresholds_bps', [])
+        death_minimum = thresholds[0] if ctx.slot_data.get('death_link') and thresholds else None
         for index, row in enumerate(ctx.mapping['assignments'], 1):
             stars = [star for star in star_checks(ctx.slot_data, index) if star['location_id'] not in ctx.checked_locations]
             completion_pending = row['location_id'] not in ctx.checked_locations
@@ -359,6 +419,7 @@ class GameplayRuntime:
                     resolution = ctx.catalog.resolve(chart['persistent_id'])
                     duration = resolution.matches[0].song_length_s if resolution.status == 'resolved' else None
                     allowed.append({**chart, 'song_length_s': duration, 'completion_pending': completion_pending,
+                                    'death_link_minimum_bps': death_minimum,
                                     'accuracy_stars': stars, 'goal_accuracy_stars': goal_stars,
                                     'reroll_revision': (ctx.rerolls.song_revisions.get(row['location_id'], 0)
                                                         if hasattr(ctx, 'rerolls') else 0)})
@@ -480,11 +541,18 @@ class GameplayRuntime:
                 if location is not None and not self.store.result_checks(message['session_id'], message['event_id']):
                     self.last_decision = 'Eligible gameplay completion recorded; no new AP checks'
                 accuracy = self.store.accuracy_decision(message['session_id'], message['event_id'])
-                if accuracy is not None:
+                if location is not None and accuracy is not None:
                     status, hits, total = accuracy
                     value = f'{100 * hits / total:.2f}% ({hits}/{total} judged notes)' if hits is not None else f'unavailable ({status})'
                     count = len(self.store.result_checks(message['session_id'], message['event_id']))
                     self.last_decision = f'Eligible completion; accuracy {value}; {count} new AP checks stored'
+                if reason == DEATHLINK_ACCURACY_FAILURE:
+                    claim = self.store.claim(message['session_id'], message['data']['attempt_id'])
+                    row = next(row for row in json.loads(claim['allowed']) if row['persistent_id'] == claim['arrangement'])
+                    task = asyncio.create_task(self._send_accuracy_death(
+                        (claim['room'], claim['mapping']), row['death_link_minimum_bps']))
+                    self.deathlink_tasks.add(task)
+                    task.add_done_callback(self.deathlink_tasks.discard)
                 logger.info(self.last_decision)
             self.wakeup.set()
         elif message["type"] == "gap":
@@ -497,11 +565,13 @@ class GameplayRuntime:
                 self.last_confirmed_scope = self.gate.previous_scope
             attempt = message["data"].get("attempt", {})
             if attempt.get("open") is True and positive(attempt.get("id")):
-                state, _ = self._hud_decision(message)
+                state, reason = self._hud_decision(message)
                 if state == "valid":
                     self.status = f"Tracking eligible attempt {attempt['id']}"
                 elif state == "pending":
                     self.status = "Checking current attempt eligibility"
+                elif reason == 'deathlink':
+                    self.status = 'DeathLink received; start a fresh attempt to earn checks'
                 else:
                     self.status = "Current attempt is not armed; launch/restart after the client is ready"
             else:
@@ -570,7 +640,8 @@ class GameplayRuntime:
         ]
 
     async def stop(self):
-        for task in self.tasks:
+        tasks = [*self.tasks, *self.deathlink_tasks]
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self.tasks, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
         self.store.close()

@@ -9,6 +9,7 @@ from worlds.rocksmith.progression import SONG_UNLOCK_IDS
 
 def pre_progressive_slot_data(data):
     data = deepcopy(data)
+    data.pop('death_link', None)
     if data['schema_version'] >= 9:
         data['schema_version'] = 8
         data.pop('progressive_path_unlocks')

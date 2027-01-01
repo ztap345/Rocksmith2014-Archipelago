@@ -3,6 +3,7 @@ game: Rocksmith 2014
 description: Forty-song progressive Rocksmith game with ten goal songs
 
 Rocksmith 2014:
+  death_link: false
   # Songs and goals: fixed random goal set; actual gameplay completion required.
   song_check_count: 40
   starting_song_count: 3

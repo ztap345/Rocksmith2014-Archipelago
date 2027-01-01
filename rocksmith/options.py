@@ -67,6 +67,20 @@ class AccuracyStars(Range):
     default = 0
 
 
+class DeathLink(Toggle):
+    """Linked deaths invalidate the current song attempt, including paused attempts.
+
+    An eligible completion below the lowest configured accuracy-star threshold sends
+    a death and earns no new checks or goal progress. Equal accuracy passes. With stars
+    disabled this only receives deaths. Unusable accuracy cannot pass the threshold
+    but never sends a death. Invalid attempts never send deaths or echo received ones.
+    Rocksmith keeps playing. Start a fresh attempt to restore eligibility. Menus do
+    not carry penalties forward, and previously earned checks stay earned.
+    """
+
+    display_name = 'DeathLink'
+
+
 class AccuracyLowPercent(Range):
     """Lowest star threshold. Intermediate tiers are evenly spaced to hundredths of a percent.
 
@@ -237,6 +251,7 @@ class RerollPartialCost(RerollStartingPoints):
 
 @dataclass
 class RocksmithOptions(PerGameCommonOptions):
+    death_link: DeathLink
     song_check_count: SongCheckCount
     starting_song_count: StartingSongCount
     goal_song_count: GoalSongCount
@@ -261,6 +276,7 @@ class RocksmithOptions(PerGameCommonOptions):
 
 
 OPTION_GROUPS = [
+    OptionGroup('Linked Events', [DeathLink]),
     OptionGroup('Songs and Goals', [SongCheckCount, StartingSongCount, GoalSongCount, GoalRequiresAllAccuracyStars]),
     OptionGroup('Paths and Arrangements', [PathUnlockMode, AllowedPaths, StartingPaths, AllowAlternates]),
     OptionGroup('Accuracy Stars', [AccuracyStars, AccuracyLowPercent, AccuracyHighPercent]),

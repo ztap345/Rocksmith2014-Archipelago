@@ -1,7 +1,9 @@
 # YAML configuration
 
-Version 0.10.0 supports 1,000 songs with the [new ID layout](id-layout.md).
-Regenerate rooms created before this release; no ID migration is provided.
+Version 0.11.0 adds opt-in DeathLink. Version 0.10.0 introduced support for 1,000 songs
+with the [new ID layout](id-layout.md). Rooms before 0.10.0 need regeneration; no ID
+migration is provided. Existing schema-10 rooms keep DeathLink disabled. Generate a
+new room with `death_link: true` to opt in.
 Version 0.9.1 consolidated path selection into `path_unlock_mode` and grouped exported
 template options. These settings apply when generating a new room; editing a YAML
 does not change an existing room or its saved assignments.
@@ -11,7 +13,36 @@ Start with the [basic example](../examples/Rocksmith.yaml), or the
 starts with three songs, selects ten fixed goal songs and adds three accuracy stars.
 The examples share a player name; copy only the profile you want into your player folder.
 
-## Songs and goals
+## DeathLink
+
+`death_link` defaults to `false`. When enabled:
+
+- A received linked death invalidates the current eligible attempt, including while
+  paused. That attempt earns no new checks, stars, goal evidence or re-roll points.
+- Rocksmith keeps playing. Restart or launch a fresh attempt to restore eligibility.
+- Deaths in menus are ignored rather than carried into the next song. Accepted
+  results and previously earned checks are never revoked.
+- An otherwise eligible completion strictly below the lowest configured accuracy-star
+  threshold sends a death and earns no new checks or goal evidence. Equal accuracy
+  passes. This adds an accuracy requirement to completion while DeathLink is enabled,
+  even if the goal does not require accuracy stars.
+- Stars disabled means receive-only. With one star, the minimum is its single high
+  threshold. With a 0% minimum, no valid accuracy can fall below it.
+- Missing/unusable final accuracy cannot pass an enabled minimum, but never sends
+  a death. Restart, RR, abandonment, invalid attempts and received deaths do not send
+  deaths. This prevents echo loops.
+
+Ordering follows processing in the client: an invalidation committed before a result
+blocks it; an accepted result stays accepted. Native/AP clocks are not compared to
+infer ordering across separate connections. Death notifications are transient: a newly
+failed result sends once when connected to the same room, and is not retried after
+reconnect, result replay or client restart. A crash/disconnection can lose delivery;
+the failed result remains durable. No separate accuracy or outgoing-mode option is added.
+
+See the [combined test](deathlink-test.md). The existing native HUD displays incoming
+DeathLink invalidation when attempt status is enabled; no RSMods update is required.
+
+## Song counts and goals
 
 | Option | Default | Meaning |
 | --- | --- | --- |

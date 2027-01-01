@@ -1,8 +1,10 @@
 """Rocksmith CommonClient runtime, launched by its APWorld component or dev tools."""
 
 import asyncio
+from collections import deque
 from copy import deepcopy
 import logging
+import math
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
@@ -34,6 +36,9 @@ def validate_slot_data(data: object) -> dict:
     if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in range(1, SLOT_DATA_SCHEMA + 1):
         raise ValueError(f"Unsupported Rocksmith slot-data schema; expected version 1–{SLOT_DATA_SCHEMA}.")
     arrangement_filters(data)
+    if ((data['schema_version'] >= 11 and type(data.get('death_link')) is not bool)
+            or (data['schema_version'] < 11 and 'death_link' in data)):
+        raise ValueError('Invalid DeathLink setting or incompatible slot-data schema.')
     policy = data.get("tuning_filter", "all" if data["schema_version"] == 1 else None)
     if not isinstance(policy, str) or policy not in TUNING_FILTERS:
         raise ValueError("Slot data has an invalid or missing tuning filter.")
@@ -146,6 +151,27 @@ class RocksmithContext(CommonContext):
         self.rerolls = RerollManager(self)
         self.goals = GoalProgress(self)
         self.gameplay_mapping_hash = None
+        self._deathlink_seen = deque(maxlen=256)
+
+    def on_deathlink(self, data):
+        """AP Bounce callbacks and telemetry observers share the event loop."""
+        if not self.slot_data or self.slot_data.get('death_link') is not True:
+            return
+        if (not isinstance(data, dict) or type(data.get('time')) not in (int, float)
+                or not math.isfinite(data['time']) or data['time'] <= 0
+                or not isinstance(data.get('source'), str) or not data['source'].strip()
+                or ('cause' in data and not isinstance(data['cause'], str))):
+            logger.warning('Ignored malformed DeathLink event')
+            return
+        key = (data['time'], data['source'])
+        if key in self._deathlink_seen:
+            return
+        self._deathlink_seen.append(key)
+        super().on_deathlink(data)
+        if self.gameplay and self.gameplay.receive_deathlink():
+            logger.warning('DeathLink invalidated the current attempt; start a fresh attempt to earn checks')
+        else:
+            logger.info('DeathLink received with no active eligible attempt; next attempt is unaffected')
 
     async def server_auth(self, password_requested=False):
         if password_requested and not self.password:
@@ -199,6 +225,7 @@ class RocksmithContext(CommonContext):
         super().reset_server_state()
         self.slot_data = None
         self.slot_error = None
+        self.tags.discard('DeathLink')
         self.items_synced = False
         self.connection_phase = "Disconnected"
 
@@ -207,6 +234,7 @@ class RocksmithContext(CommonContext):
         super().reset_session_state()
         self.slot_data = None
         self.slot_error = None
+        self.tags.discard('DeathLink')
         self.items_synced = False
 
     def on_package(self, cmd, args):
@@ -229,6 +257,7 @@ class RocksmithContext(CommonContext):
                 self.slot_data = None
                 self.slot_error = str(error)
                 logger.error("Rocksmith slot data rejected: %s", error)
+            async_start(self.update_death_link(bool(self.slot_data and self.slot_data.get('death_link'))))
             self._start_assignment()
             if self.gameplay:
                 self.gameplay.ap_connected()
@@ -570,6 +599,9 @@ class RocksmithContext(CommonContext):
                    f" | Variants: {', '.join(sorted(arrangement_filters(self.slot_data)[1]))}"
                    if self.slot_data['schema_version'] >= 3 else "")
                 + "\n" + (f"Telemetry: {self.gameplay.status}" if self.gameplay else "Telemetry is not started")
+                + '\nDeathLink: ' + ('disabled' if not self.slot_data.get('death_link') else
+                    ('receive + send below ' + percent_text(self.slot_data['accuracy_thresholds_bps'][0])
+                     if self.slot_data.get('accuracy_thresholds_bps') else 'receive only (stars disabled)'))
                 + (" | Goal reported" if self.finished_game else ""))
 
     def make_gui(self):

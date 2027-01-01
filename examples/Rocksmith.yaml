@@ -2,6 +2,8 @@ name: RocksmithPlayer
 game: Rocksmith 2014
 description: Basic Lead-only Rocksmith game
 Rocksmith 2014:
+  # Linked deaths invalidate attempts; below the lowest star threshold sends a death.
+  death_link: false
   # Songs and goals
   song_check_count: 10
   starting_song_count: 2

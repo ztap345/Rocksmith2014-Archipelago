@@ -7,6 +7,26 @@ Historical pending-work statements do not override the current decisions here.
 
 ## Current status
 
+Version **0.11.0** is runtime-verified, tester-confirmed for DeathLink (schema 11,
+same ID layout). `death_link`
+defaults false. Incoming deaths persistently invalidate the active attempt, including
+pause, without controlling Rocksmith. Menus do not bank penalties and accepted results
+remain accepted. During implementation the developer also approved outgoing deaths
+for eligible completions below the lowest configured star threshold, with no new
+checks/goal evidence for that failed attempt. Equal accuracy passes; stars disabled
+means receive-only. Invalid attempts never echo a death. Notifications are transient
+and not replayed after reconnect. See [configuration](configuration.md#deathlink)
+and [manual validation](deathlink-test.md). No native changes or dependencies were added.
+
+**Local runtime-verified:** 301 packaged tests passed, including twelve native harness
+tests. Frozen stock AP 0.6.8 passed incoming pause, durable reconnect, no echo,
+below-minimum sending, result replay deduplication, equality and stars-disabled behavior.
+**Runtime-verified, tester-confirmed:** the developer followed the combined DeathLink
+sequence exactly and reported all expected results, then closed all applications.
+This confirms menu/pause receiving, persistent invalidation, fresh-attempt recovery,
+stars-disabled completion, below-minimum outgoing failure and no resend on reconnect.
+The confirmation is tester-attributed, without an independent log/ledger audit.
+
 Version **0.10.0** is runtime-verified, tester-confirmed for the new ID-layout
 gameplay smoke test, schema 10. The developer
 selected a predefined 1,000-song maximum to keep standard AP name registration.
@@ -130,18 +150,23 @@ real-run validation is next; this confirmation is attributed to the tester.
 Stabilize the current song, path, accuracy-star, goal and recovery features before
 expanding into new gameplay modes. The later-feature sequence below follows that gate.
 
-1. **1,000-song/ID-layout validation complete; commit pending.** The YAML cleanup was committed
+1. **1,000-song/ID-layout validation complete; committed and pushed, developer-confirmed.** The YAML cleanup was committed
    separately. Count/ID investigation is complete; the developer approved a 1,000-song
    predefined ceiling and fresh-room allocation. The developer confirmed the native
-   smoke test passed; this separate change is ready to commit. Retain larger-room performance as a measured
+   smoke test passed and subsequently reported this separate change pushed. Retain larger-room performance as a measured
    follow-up. Re-roll eligibility for fully AP-cleared but gameplay-incomplete goal
    songs remains a separate design question.
-2. **Distribution and compatibility.** Finish native delivery and redistribution review,
-   verify third-party notices, and test installation/update/rollback on another machine.
+2. **DeathLink — validation complete, tester-confirmed; ready to commit.** Incoming deaths
+   invalidate the current attempt; outgoing deaths use the lowest configured star
+   threshold and award nothing new on failure, as selected by the developer. Default
+   off; no outgoing deaths with stars disabled. Use existing CommonClient hooks, durable
+   Python claims and the native HUD. Never force Rocksmith to stop, restart or exit.
+   Distribution is not a prerequisite. The developer confirmed the [test](deathlink-test.md)
+   passed exactly as written. Exact-threshold passing remains automated evidence.
+3. **Distribution and compatibility — deferred by the developer.** Another test machine
+   is not currently available. Resume native delivery/redistribution review, third-party
+   notices and installation/update/rollback validation when this work is brought forward.
    The offline scanner and launcher packaging already work on the recorded machine.
-3. **DeathLink/death-run design and implementation.** A received death invalidates the
-   active attempt until a fresh attempt. Never force Rocksmith to stop, restart or exit.
-   Define event sources, ordering against results, reconnect behavior and player feedback.
 4. **In-game attempt-validity indicator.** **Runtime-verified, tester-confirmed.**
    The developer confirmed the combined HUD and its in-game toggles worked in
    Rocksmith. With telemetry active and attempt status enabled, RSMods groups the

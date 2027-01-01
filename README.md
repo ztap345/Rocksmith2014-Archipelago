@@ -15,8 +15,9 @@ investigations, design decisions and validation records. Contributors should sta
 the roadmap and the development setup below; local test artifacts are not required.
 
 The [current YAML guide](docs/configuration.md) covers all options and defaults for
-**0.10.0**, including the consolidated `path_unlock_mode` setting and 1,000-song
-limit. This release changes IDs and needs fresh rooms; see the [ID layout](docs/id-layout.md)
+**0.11.0**, including opt-in [DeathLink](docs/configuration.md#deathlink),
+the consolidated `path_unlock_mode` setting and 1,000-song
+limit. Rooms created before 0.10.0 need regeneration; see the [ID layout](docs/id-layout.md)
 and [short validation sequence](docs/song-capacity-test.md). The
 [basic profile](examples/Rocksmith.yaml) defaults to Lead and standard/drop tunings;
 the [progressive profile](examples/progressive/Rocksmith.yaml) uses 40 songs and ten
@@ -194,7 +195,7 @@ Keep design decisions there so this README does not become a second planning doc
 
 ## Installable APWorld and launcher client
 
-`dist/rocksmith.apworld` version **0.10.0** contains both the generation world and
+`dist/rocksmith.apworld` version **0.11.0** contains both the generation world and
 the external client. It adds **Rocksmith 2014 Client** to Archipelago's launcher using
 the same lazy component convention as APQuest/SC2. No Archipelago core patches,
 separate client executable, development checkout or virtual environment are needed

@@ -232,6 +232,16 @@ class TestNativeTelemetryBridge(unittest.TestCase):
             self.assertEqual(self.harness.command("hud"), "")
             stream.close()
 
+    def test_deathlink_status_displays_existing_native_reason(self):
+        self.harness.command('attempt')
+        with self.harness.connect() as connection, connection.makefile('rb') as stream:
+            send(connection, {'type': 'hello', 'protocol': 1, 'capabilities': ['attempt_status_v1']})
+            hello, current, _ = read(stream), read(stream), read(stream)
+            send(connection, {'type': 'attempt_status', 'protocol': 1, 'session_id': hello['session_id'],
+                              'attempt_id': 1, 'snapshot_id': current['snapshot_id'],
+                              'state': 'invalid', 'reason': 'deathlink', 'ap_connected': True})
+            self.wait_for_hud('20=AP Invalid|30=DeathLink received|')
+
     def test_gap_clears_eligibility_and_rejects_in_flight_status(self):
         self.harness.command("attempt")
         with self.harness.connect() as connection, connection.makefile("rb") as stream:

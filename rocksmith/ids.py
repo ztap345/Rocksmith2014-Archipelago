@@ -6,7 +6,7 @@ after Encore within its block. This layout starts with slot-data schema 10.
 
 MAX_SONGS = 1000
 MAX_STARS = 5
-SLOT_DATA_SCHEMA = 10
+SLOT_DATA_SCHEMA = 11
 
 LEGACY_UNLOCK_ID = 0x52530000
 ENCORE_ITEM_ID = 0x52530001

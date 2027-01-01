@@ -107,6 +107,7 @@ class RocksmithWorld(World):
         count = self.options.song_check_count.value
         return {
             "schema_version": SLOT_DATA_SCHEMA,
+            "death_link": bool(self.options.death_link.value),
             "progressive_path_unlocks": self.progressive_path_unlocks,
             **{field: getattr(self.options, field).value for field in REROLL_FIELDS},
             "accuracy_thresholds_bps": list(self.accuracy_thresholds),
